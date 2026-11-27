@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SLM:system xmlns:SLM="http://www.qnx.com/slm">
+
+  <SLM:component name="blackbox_rm">
+    <SLM:command>/data/medvault/bin/blackbox_rm</SLM:command>
+    <SLM:waitfor wait="pathname">/dev/med/blackbox</SLM:waitfor>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+  <SLM:component name="pump_rm">
+    <SLM:depend>blackbox_rm</SLM:depend>
+    <SLM:command>/data/medvault/bin/pump_rm</SLM:command>
+    <SLM:waitfor wait="pathname">/dev/med/pump</SLM:waitfor>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+  <SLM:component name="vitals_rm">
+    <SLM:depend>blackbox_rm</SLM:depend>
+    <SLM:command>/data/medvault/bin/vitals_rm</SLM:command>
+    <SLM:waitfor wait="pathname">/dev/med/vitals</SLM:waitfor>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+  <SLM:component name="med_advisor">
+    <SLM:depend>pump_rm</SLM:depend>
+    <SLM:command>/data/medvault/bin/med_advisor</SLM:command>
+    <SLM:waitfor wait="pathname">/dev/name/local/medvault_advisor</SLM:waitfor>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+  <SLM:component name="med_safetyd">
+    <SLM:depend>pump_rm</SLM:depend>
+    <SLM:depend>blackbox_rm</SLM:depend>
+    <SLM:command>/data/medvault/bin/med_safetyd</SLM:command>
+    <SLM:waitfor wait="pathname">/dev/name/local/medvault_safety</SLM:waitfor>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+  <SLM:component name="telemetry_httpd">
+    <SLM:depend>med_safetyd</SLM:depend>
+    <SLM:command>/data/medvault/bin/telemetry_httpd</SLM:command>
+    <SLM:stop stop="signal">SIGTERM</SLM:stop>
+  </SLM:component>
+
+</SLM:system>

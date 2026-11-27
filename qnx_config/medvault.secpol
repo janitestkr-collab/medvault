@@ -1,0 +1,14 @@
+# QNX OS 8.0 System Security Policy for MedVault
+# Compiled with: secpolcompile -o build/secpol.bin qnx_config/medvault.secpol
+# Loaded on target via: ln -sPf /data/medvault/etc/secpol.bin /proc/boot/secpol.bin
+# Used by secpol_resmgr_attach() in vitals_rm, pump_rm, blackbox_rm.
+
+# Mount-point ownership and POSIX ACL policy applied by secpol_resmgr_attach():
+# - /dev/med/pump: owned by root:0, read/write for UID 0, read-only for others
+mount_point 0:0 { u::rw g::r o::r } /dev/med/pump;
+
+# - /dev/med/vitals: owned by root:0, readable by all, writable by owner for controlled fault injection
+mount_point 0:0 { u::rw g::r o::r } /dev/med/vitals;
+
+# - /dev/med/blackbox: owned by root:0, append-only audit log readable by all
+mount_point 0:0 { u::rw g::rw o::r } /dev/med/blackbox;

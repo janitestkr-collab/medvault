@@ -1,0 +1,10 @@
+build/
+*.o
+*.bin
+*.vmdk
+*.img
+*.log
+*.pid
+vm-work/
+__pycache__/
+.vscode/
