@@ -268,6 +268,92 @@ def main() -> int:
         check(s_rec_after["pump"]["mode"] == 0 and abs(s_rec_after["pump"]["actual_ml_hr"] - 10.0) < 0.05,
               f"Pump resumed INFUSING 10.0 mL/h after recovery reset (mode={s_rec_after['pump']['mode']}, rate={s_rec_after['pump']['actual_ml_hr']})")
 
+    # Step 6d: Partial-Reset Readback EIO Fault-Injection Test
+    # Enter hypoxia -> KVO_SAFE, arm vitals_rm FAIL_GET_AFTER_CLEAR=1 so DCMD_MED_SET_HYPOXIA(0)
+    # and DCMD_MED_SET_DRIFT(0) succeed while the verification DCMD_MED_GET_VITALS returns EIO.
+    # Verify:
+    #   1. Reset returns HTTP 500 and logs RESET_DENY
+    #   2. Even after vitals_rm resumes emitting nominal SpO2 98-99% samples, watchdog keeps
+    #      KVO_SAFE latched and NEVER issues a 10.0 mL/h INFUSING command (0 infuse_cmds delta,
+    #      0 INFUSING entries in pump_rm PUMP_CMD slog2 history)
+    #   3. A subsequent clean reset succeeds (HTTP 200) and issues exactly one INFUSING 10.0 command.
+    print("\n=== 6d. Partial-Reset Readback EIO Test (clear succeeds, verify read fails -> KVO latched, 0 INFUSING cmds) ===")
+    import re
+    def parse_pump_counters(pump_text: str) -> tuple[int, int]:
+        m_c = re.search(r"cmds=(\d+)", pump_text)
+        m_i = re.search(r"infuse_cmds=(\d+)", pump_text)
+        return (int(m_c.group(1)) if m_c else -1, int(m_i.group(1)) if m_i else -1)
+
+    try:
+        # 1. Enter hypoxia -> KVO_SAFE
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        s_hyp2 = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["pump"]["mode"] == 1 and st["vitals"]["spo2_pct"] < 90:
+                s_hyp2 = st
+                break
+            time.sleep(0.3)
+        rc_p0, pump_before = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        cmd_seq_before, infuse_before = parse_pump_counters(pump_before)
+        print(f"  Pre-partial-reset pump: {pump_before} (cmd_seq={cmd_seq_before}, infuse_cmds={infuse_before})")
+
+        # 2. Arm one-shot EIO on DCMD_MED_GET_VITALS right after DCMD_MED_SET_HYPOXIA(0)
+        rc_arm, out_arm = run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_CLEAR=1 > /dev/med/vitals")
+        print(f"  Armed FAIL_GET_AFTER_CLEAR=1 -> rc={rc_arm} {out_arm}")
+
+        # 3. Trigger MED_MSG_RESET_NORMAL -> expect HTTP 500
+        code_part, body_part = post_fault(args.http_port, "reset")
+        print(f"  Partial-failure reset response: HTTP {code_part} -> {body_part}")
+
+        # 4. Wait 2.5s while nominal vitals (SpO2 98-99%) flow across 15+ watchdog ticks
+        time.sleep(2.5)
+        s_latched = fetch_state(args.http_port)
+        rc_p1, pump_after_fail = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        rc_v1, vitals_after_fail = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/vitals")
+        rc_l1, slog_cmds = run_ssh(args.ssh_port, args.user, args.key, "slog2info | grep PUMP_CMD")
+        cmd_seq_mid, infuse_mid = parse_pump_counters(pump_after_fail)
+        print(f"  Post-partial-reset vitals (2.5s later): {vitals_after_fail}")
+        print(f"  Post-partial-reset pump   (2.5s later): {pump_after_fail}")
+
+        # Filter PUMP_CMD history strictly after cmd_seq_before
+        new_infuse_log_lines = []
+        for line in slog_cmds.splitlines():
+            m_seq = re.search(r"PUMP_CMD seq=(\d+).*mode=(\w+)", line)
+            if m_seq and int(m_seq.group(1)) > cmd_seq_before and m_seq.group(2) == "INFUSING":
+                new_infuse_log_lines.append(line)
+
+        if args.verify:
+            check(s_hyp2 is not None and s_hyp2["pump"]["mode"] == 1,
+                  "Entered hypoxia KVO_SAFE before partial-reset fault injection")
+            check(rc_arm == 0, f"Armed vitals_rm FAIL_GET_AFTER_CLEAR=1 (rc={rc_arm})")
+            check(code_part == 500, f"Partial-failure reset rejected with HTTP 500 (got HTTP {code_part})")
+            check(s_latched["vitals"]["hypoxia_injected"] == 0 and s_latched["vitals"]["spo2_pct"] >= 98,
+                  f"Sensor clear took effect and nominal vitals are flowing (hypoxia={s_latched['vitals']['hypoxia_injected']}, spo2={s_latched['vitals']['spo2_pct']})")
+            check(s_latched["pump"]["mode"] == 1 and abs(s_latched["pump"]["actual_ml_hr"] - 1.0) < 0.05,
+                  f"Pump stayed latched in KVO_SAFE 1.0 mL/h despite nominal samples (mode={s_latched['pump']['mode']}, rate={s_latched['pump']['actual_ml_hr']})")
+            check(infuse_before >= 0 and infuse_mid == infuse_before,
+                  f"Zero INFUSING (10.0 mL/h) commands reached pump_rm during latched window (infuse_cmds: {infuse_before} -> {infuse_mid})")
+            check(len(new_infuse_log_lines) == 0,
+                  f"Zero INFUSING entries in pump_rm PUMP_CMD slog2 history after partial reset (found {len(new_infuse_log_lines)})")
+
+        # 5. Subsequent clean reset must succeed (HTTP 200) and issue exactly ONE INFUSING 10.0 command
+        code_clean, body_clean = post_fault(args.http_port, "reset")
+        print(f"  Follow-up clean reset response: HTTP {code_clean} -> {body_clean}")
+        time.sleep(0.5)
+        s_clean = fetch_state(args.http_port)
+        rc_p2, pump_after_clean = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        cmd_seq_end, infuse_end = parse_pump_counters(pump_after_clean)
+        print(f"  Post-clean-reset pump: {pump_after_clean}")
+        if args.verify:
+            check(code_clean == 200, f"Follow-up clean reset succeeded with HTTP 200 (got HTTP {code_clean})")
+            check(s_clean["pump"]["mode"] == 0 and abs(s_clean["pump"]["actual_ml_hr"] - 10.0) < 0.05,
+                  f"Pump resumed INFUSING 10.0 mL/h only after verified follow-up reset (mode={s_clean['pump']['mode']}, rate={s_clean['pump']['actual_ml_hr']})")
+            check(infuse_end == infuse_before + 1,
+                  f"Exactly one INFUSING command issued on verified follow-up reset (infuse_cmds: {infuse_before} -> {infuse_end})")
+    finally:
+        run_ssh(args.ssh_port, args.user, args.key, "echo 'FAIL_GET_AFTER_CLEAR=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+
     # Step 7: Reset & Audit Verification
     print("\n=== 7. Reset nominal and inspect SHA-256 audit ring (max 128) & slog2 ===")
     rc, out = run_ssh(args.ssh_port, args.user, args.key,

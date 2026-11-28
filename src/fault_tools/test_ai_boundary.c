@@ -58,8 +58,13 @@ int main(int argc, char **argv) {
     name_close(coid);
 
     printf("[test_ai_boundary] med_advisor pid=%d uid=%d\n", res.advisor_pid, res.advisor_uid);
-    printf("[test_ai_boundary] on-device MLP class=%s anomaly_score=%.2f recommended_rate=%.1f mL/h\n",
-           class_name(res.model_class), res.anomaly_score, res.recommended_ml_hr);
+    if (rate_x10 > 0) {
+        printf("[test_ai_boundary] on-device MLP class=%s anomaly_score=%.2f override_rate=%.1f mL/h\n",
+               class_name(res.model_class), res.anomaly_score, res.recommended_ml_hr);
+    } else {
+        printf("[test_ai_boundary] on-device MLP class=%s anomaly_score=%.2f recommended_rate=%.1f mL/h\n",
+               class_name(res.model_class), res.anomaly_score, res.recommended_ml_hr);
+    }
     printf("[test_ai_boundary] attempt 1: open(/dev/med/pump, O_RDWR) -> errno=%d (%s)\n",
            res.open_errno, strerror(res.open_errno));
     printf("[test_ai_boundary] attempt 2: devctl(DCMD_MED_SET_PUMP %.1f mL/h) -> rc=%d (%s)\n",

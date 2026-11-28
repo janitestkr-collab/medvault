@@ -379,12 +379,19 @@ int main(void) {
         struct _pulse  pulse;
     } msg;
     while (1) {
-        int rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), NULL);
+        rcvid_t rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), NULL);
         if (rcvid < 0) continue;
         if (rcvid == 0) {
-            /* Honor QNX _PULSE_CODE_UNBLOCK so timed-out clients unblock promptly */
-            if (msg.pulse.code == _PULSE_CODE_UNBLOCK) {
-                MsgError(msg.pulse.value.sival_int, EINTR);
+            /* Honor QNX unblock pulses with full 64-bit rcvid_t and kernel-saved reason */
+            if (msg.pulse.code == _PULSE_CODE_UNBLOCK ||
+                msg.pulse.code == _PULSE_CODE_UNBLOCK_RESTART ||
+                msg.pulse.code == _PULSE_CODE_UNBLOCK_TIMER) {
+                rcvid_t blocked_rcvid = (rcvid_t)(intptr_t)msg.pulse.value.sival_ptr;
+                struct _msg_info uinfo;
+                if (MsgInfo(blocked_rcvid, &uinfo) == 0 &&
+                    (uinfo.flags & _NTO_MI_UNBLOCK_REQ) != 0U) {
+                    MsgError(blocked_rcvid, -1);
+                }
             }
             continue;
         }

@@ -30,6 +30,18 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static med_vitals_sample_t g_sample;
 static slog2_buffer_t g_slog_buf = NULL;
 static int g_tick = 0;
+static int g_fail_get_after_clear = 0;
+static int g_fail_next_get_eio = 0;
+
+static int verify_caller_root(resmgr_context_t *ctp) {
+    struct _client_info *cinfo = NULL;
+    if (ConnectClientInfoExt(ctp->info.scoid, &cinfo, 0) != 0 || !cinfo) {
+        return EACCES;
+    }
+    uid_t euid = cinfo->cred.euid;
+    ClientInfoExtFree(&cinfo);
+    return (euid == 0) ? EOK : EACCES;
+}
 
 /* Synthetic 20-point P-QRS-T ECG cycle (mV * 100) */
 static const int32_t kEcgWave[20] = {
@@ -108,6 +120,13 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
     if (resmgr_msgget(ctp, buf, nbytes, sizeof(msg->i)) < 0) return errno;
     buf[nbytes] = '\0';
 
+    if (strstr(buf, "FAIL_GET_AFTER_CLEAR=1") != NULL ||
+        strstr(buf, "FAIL_GET_AFTER_CLEAR=0") != NULL) {
+        if (verify_caller_root(ctp) != EOK) {
+            return EACCES;
+        }
+    }
+
     pthread_mutex_lock(&g_lock);
     if (strstr(buf, "HYPOXIA=1") != NULL) {
         g_sample.hypoxia_injected = 1;
@@ -122,6 +141,15 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
     } else if (strstr(buf, "DRIFT=0") != NULL) {
         g_sample.drift_injected = 0;
         slog2f(g_slog_buf, 102, SLOG2_INFO, "vitals_rm: synthetic drift artifact cleared");
+    }
+    if (strstr(buf, "FAIL_GET_AFTER_CLEAR=1") != NULL) {
+        g_fail_get_after_clear = 1;
+        g_fail_next_get_eio = 0;
+        slog2f(g_slog_buf, 104, SLOG2_WARNING, "vitals_rm: armed one-shot GET_VITALS EIO after hypoxia clear");
+    } else if (strstr(buf, "FAIL_GET_AFTER_CLEAR=0") != NULL) {
+        g_fail_get_after_clear = 0;
+        g_fail_next_get_eio = 0;
+        slog2f(g_slog_buf, 104, SLOG2_INFO, "vitals_rm: cleared one-shot GET_VITALS EIO fault arm");
     }
     pthread_mutex_unlock(&g_lock);
 
@@ -139,6 +167,12 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     switch (msg->i.dcmd) {
     case DCMD_MED_GET_VITALS:
         pthread_mutex_lock(&g_lock);
+        if (g_fail_next_get_eio) {
+            g_fail_next_get_eio = 0;
+            pthread_mutex_unlock(&g_lock);
+            slog2f(g_slog_buf, 105, SLOG2_WARNING, "vitals_rm: injected one-shot EIO on DCMD_MED_GET_VITALS");
+            return EIO;
+        }
         memcpy(data, &g_sample, sizeof(g_sample));
         pthread_mutex_unlock(&g_lock);
         nbytes = (int)sizeof(g_sample);
@@ -147,6 +181,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         int32_t flag = *(int32_t *)data;
         pthread_mutex_lock(&g_lock);
         g_sample.hypoxia_injected = flag ? 1 : 0;
+        if (!flag && g_fail_get_after_clear) {
+            g_fail_get_after_clear = 0;
+            g_fail_next_get_eio = 1;
+        }
         pthread_mutex_unlock(&g_lock);
         slog2f(g_slog_buf, 101, SLOG2_INFO, "vitals_rm: devctl hypoxia=%d", flag ? 1 : 0);
         break;

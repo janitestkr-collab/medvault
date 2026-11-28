@@ -30,6 +30,9 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static med_pump_state_t g_pump;
 static slog2_buffer_t g_slog_buf = NULL;
 static uid_t g_allowed_writer_uid = 0; /* Required effective UID (0) for pump write requests */
+static uint32_t g_cmd_seq = 0;
+static uint32_t g_infuse_cmd_count = 0;
+static uint32_t g_kvo_cmd_count = 0;
 
 static void audit_log(const char *ev_type, const char *detail) {
     int fd = open(MED_PATH_BLACKBOX, O_RDWR);
@@ -95,14 +98,15 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
 
     static const char *kModes[] = { "INFUSING", "KVO_SAFE", "ESTOP" };
-    char buf[320];
+    char buf[384];
     pthread_mutex_lock(&g_lock);
     const char *mstr = (g_pump.mode <= PUMP_MODE_ESTOP) ? kModes[g_pump.mode] : "UNKNOWN";
     int len = snprintf(buf, sizeof(buf),
-        "mode=%s actual=%.2f cmd=%.2f total=%.4f pid=%d writer=%d auth_deny=%u kvo=%u clamp=%u reason=\"%s\"\n",
+        "mode=%s actual=%.2f cmd=%.2f total=%.4f pid=%d writer=%d auth_deny=%u kvo=%u clamp=%u cmds=%u infuse_cmds=%u kvo_cmds=%u reason=\"%s\"\n",
         mstr, g_pump.actual_ml_hr, g_pump.commanded_ml_hr, g_pump.total_infused_ml,
         g_pump.pump_pid, g_pump.last_writer_pid, g_pump.auth_reject_count,
-        g_pump.kvo_transition_count, g_pump.clamp_reject_count, g_pump.last_reason);
+        g_pump.kvo_transition_count, g_pump.clamp_reject_count,
+        g_cmd_seq, g_infuse_cmd_count, g_kvo_cmd_count, g_pump.last_reason);
     pthread_mutex_unlock(&g_lock);
 
     if (ocb->offset >= len) {
@@ -170,10 +174,25 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         } else if (cmd->requested_mode == PUMP_MODE_KVO_SAFE) {
             g_pump.actual_ml_hr = MED_PUMP_KVO_ML_HR;
             if (prev_mode != PUMP_MODE_KVO_SAFE) g_pump.kvo_transition_count++;
+            g_kvo_cmd_count++;
         } else {
             g_pump.actual_ml_hr = cmd->requested_ml_hr;
+            g_infuse_cmd_count++;
         }
+        g_cmd_seq++;
+        uint32_t cseq = g_cmd_seq;
+        float arate = g_pump.actual_ml_hr;
+        uint32_t amode = g_pump.mode;
+        char creason[96];
+        snprintf(creason, sizeof(creason), "%s", g_pump.last_reason);
         pthread_mutex_unlock(&g_lock);
+        {
+            static const char *kModeStrs[] = { "INFUSING", "KVO_SAFE", "ESTOP" };
+            const char *ms = (amode <= PUMP_MODE_ESTOP) ? kModeStrs[amode] : "UNKNOWN";
+            slog2f(g_slog_buf, 202, SLOG2_INFO,
+                   "PUMP_CMD seq=%u mode=%s rate=%.1f pid=%d reason=%s",
+                   cseq, ms, arate, (int)caller_pid, creason);
+        }
         nbytes = (int)sizeof(*cmd);
         break;
     }

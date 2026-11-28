@@ -2,19 +2,19 @@
  * med_safetyd — QNX OS 8.0 Safety Interlock Supervisor
  *
  * Architecture:
- * - watchdog_thread (SCHED_FIFO priority 30): Sole actuator control loop in
- *   med_safetyd. Monitors /dev/med/vitals via devctl(), verifies command_pump()
- *   transitions via DCMD_MED_GET_PUMP (retrying on persistent faults), tracks
- *   vitals_online and observed vitals_rm PID changes, and is the single place
- *   that authorizes nominal infusion return after reading a fresh in-range
- *   sample. Does NOT wait on med_advisor IPC.
+ * - watchdog_thread (SCHED_FIFO priority 30): Sole actuator control loop and
+ *   single nominal-return authority in med_safetyd. Monitors /dev/med/vitals
+ *   via devctl(), executes and verifies operator MED_MSG_RESET_NORMAL requests
+ *   (including post-clear readback and a fresh in-range sample check), latches
+ *   KVO_SAFE on any partial or full reset failure until a subsequent reset
+ *   verifies cleanly, verifies command_pump() transitions via DCMD_MED_GET_PUMP
+ *   (retrying on persistent faults), and does NOT wait on med_advisor IPC.
  * - advisor_poll_thread (SCHED_RR priority 10): Separate low-priority thread
  *   that queries read-only med_advisor snapshots via MsgSend(), requesting a
- *   250 ms TimerTimeout() and skipping the query if TimerTimeout() fails.
+ *   250 ms TimerTimeout() (checking != -1) and skipping the query on error.
  * - main thread: Serves live snapshots via name_attach()/MsgReceive()/MsgReply()
- *   and handles root-authenticated MED_MSG_RESET_NORMAL requests (failing closed
- *   with EIO without commanding INFUSING if /dev/med/vitals is offline or reset
- *   fails).
+ *   using 64-bit rcvid_t, validates caller euid == 0 on MED_MSG_RESET_NORMAL,
+ *   and hands off bounded-deadline reset requests to watchdog_thread.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -43,10 +43,24 @@ static int g_vitals_fd = -1;
 static int g_pump_fd = -1;
 static int g_bb_fd = -1;
 
-/* Handshake so ONLY watchdog_thread commands nominal return after reset */
+/* Bounded-deadline handshake so ONLY watchdog_thread executes reset & nominal return */
 static uint32_t g_reset_req_seq = 0;
 static uint32_t g_reset_done_seq = 0;
+static uint64_t g_reset_deadline_ns = 0;
+static int      g_reset_active = 0;
 static int      g_reset_ok = 0;
+
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static int is_in_safe_range(const med_vitals_sample_t *vs) {
+    return (vs->spo2_pct >= MED_SPO2_MIN_SAFE &&
+            vs->heart_rate_bpm >= MED_HR_MIN_SAFE &&
+            vs->heart_rate_bpm <= MED_HR_MAX_SAFE);
+}
 
 static void post_audit(const char *etype, const char *detail) {
     if (g_bb_fd < 0) g_bb_fd = open(MED_PATH_BLACKBOX, O_RDWR);
@@ -103,6 +117,11 @@ static int command_pump(uint32_t mode, float rate, const char *reason) {
     return verify_pump_mode(mode, NULL);
 }
 
+static int ensure_pump_kvo(const char *reason) {
+    if (verify_pump_mode(PUMP_MODE_KVO_SAFE, NULL) == 0) return 0;
+    return command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR, reason);
+}
+
 /* Dedicated low-priority thread so watchdog_thread never waits on med_advisor IPC */
 static void *advisor_poll_thread(void *arg) {
     (void)arg;
@@ -122,7 +141,7 @@ static void *advisor_poll_thread(void *arg) {
             uint64_t timeout_ns = 250000000ULL; /* Request 250 ms timeout */
             if (TimerTimeout(CLOCK_MONOTONIC,
                              _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
-                             NULL, &timeout_ns, NULL) == 0) {
+                             NULL, &timeout_ns, NULL) != -1) {
                 if (MsgSend(advisor_coid, &req, sizeof(req), &adv, sizeof(adv)) == -1) {
                     name_close(advisor_coid);
                     advisor_coid = -1;
@@ -147,132 +166,231 @@ static void *watchdog_thread(void *arg) {
     int32_t last_vitals_pid = 0;
     int vitals_lost = 0;
     int hypoxia_tripped = 0;
+    int reset_hold_kvo = 0;
     int kvo_cmd_fail_logged = 0;
 
     while (1) {
-        /* 1. Read synthetic vitals via QNX Resource Manager devctl() */
-        if (g_vitals_fd < 0) {
-            g_vitals_fd = open(MED_PATH_VITALS, O_RDWR);
-        }
-
         med_vitals_sample_t vs;
         memset(&vs, 0, sizeof(vs));
         int v_ok = 0;
-        if (g_vitals_fd >= 0) {
-            if (devctl(g_vitals_fd, DCMD_MED_GET_VITALS, &vs, sizeof(vs), NULL) == EOK) {
-                v_ok = 1;
-            } else {
-                close(g_vitals_fd);
-                g_vitals_fd = -1;
-            }
-        }
 
-        /* Check if an operator reset was requested after clearing vitals fault flags */
+        /* 0. Check for a pending operator reset request BEFORE reading a tick sample */
+        uint32_t req_id = 0;
+        uint64_t req_deadline_ns = 0;
         pthread_mutex_lock(&g_lock);
-        uint32_t pending_reset = (g_reset_req_seq != g_reset_done_seq) ? g_reset_req_seq : 0;
+        if (g_reset_active && g_reset_req_seq != g_reset_done_seq) {
+            req_id = g_reset_req_seq;
+            req_deadline_ns = g_reset_deadline_ns;
+        }
         pthread_mutex_unlock(&g_lock);
 
-        if (!v_ok) {
-            /* Keep or enter KVO_SAFE; retry if command fails; deny any pending nominal reset */
-            if (!vitals_lost) {
-                if (command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR,
-                                 "INTERLOCK: /dev/med/vitals offline -> KVO Safe Mode") == 0) {
-                    vitals_lost = 1;
-                    kvo_cmd_fail_logged = 0;
-                    post_audit("FAULT_KVO", "vitals_rm channel closed; verified pump in KVO_SAFE (1.0 mL/h)");
-                    slog2f(g_slog_buf, 400, SLOG2_CRITICAL, "med_safetyd: vitals_rm offline -> verified KVO_SAFE");
-                } else if (!kvo_cmd_fail_logged) {
-                    kvo_cmd_fail_logged = 1;
-                    post_audit("CMD_FAIL", "vitals_rm offline; KVO_SAFE command to /dev/med/pump failed; retrying");
-                    slog2f(g_slog_buf, 402, SLOG2_ERROR, "med_safetyd: KVO_SAFE command failed while vitals_rm offline; retrying");
-                }
+        if (req_id != 0) {
+            int ok = 0;
+            if (monotonic_ns() > req_deadline_ns) {
+                /* Request already expired; discard without commanding INFUSING */
+                post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL discarded: deadline expired before service");
             } else {
-                /* Even during persistent offline state, verify pump stayed in KVO_SAFE */
-                if (verify_pump_mode(PUMP_MODE_KVO_SAFE, NULL) != 0) {
-                    command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR,
-                                 "INTERLOCK: /dev/med/vitals offline -> KVO Safe Mode");
+                if (g_vitals_fd < 0) {
+                    g_vitals_fd = open(MED_PATH_VITALS, O_RDWR);
                 }
-            }
-            if (pending_reset != 0) {
-                post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL rejected: /dev/med/vitals offline; pump kept in KVO_SAFE");
-                pthread_mutex_lock(&g_lock);
-                g_reset_ok = 0;
-                g_reset_done_seq = pending_reset;
-                pthread_mutex_unlock(&g_lock);
-            }
-        } else {
-            kvo_cmd_fail_logged = 0;
-            /* Log observed change in vitals_rm PID */
-            if (last_vitals_pid != 0 && vs.vitals_pid != last_vitals_pid) {
-                pthread_mutex_lock(&g_lock);
-                g_snap.vitals_restarts_seen++;
-                pthread_mutex_unlock(&g_lock);
-                char msg[120];
-                snprintf(msg, sizeof(msg),
-                         "Observed new vitals_rm PID (old pid=%d -> new pid=%d)",
-                         last_vitals_pid, vs.vitals_pid);
-                post_audit("VITALS_PID_NEW", msg);
-                slog2f(g_slog_buf, 401, SLOG2_INFO, "%s", msg);
-            }
-            last_vitals_pid = vs.vitals_pid;
+                int clear_verified = 0;
+                med_vitals_sample_t chk;
+                memset(&chk, 0, sizeof(chk));
+                if (g_vitals_fd >= 0) {
+                    int32_t z = 0;
+                    int r1 = devctl(g_vitals_fd, DCMD_MED_SET_HYPOXIA, &z, sizeof(z), NULL);
+                    int r2 = devctl(g_vitals_fd, DCMD_MED_SET_DRIFT, &z, sizeof(z), NULL);
+                    int r3 = devctl(g_vitals_fd, DCMD_MED_GET_VITALS, &chk, sizeof(chk), NULL);
+                    if (r1 == EOK && r2 == EOK && r3 == EOK &&
+                        chk.hypoxia_injected == 0 && chk.drift_injected == 0) {
+                        clear_verified = 1;
+                    } else if (r1 != EOK || r2 != EOK || r3 != EOK) {
+                        close(g_vitals_fd);
+                        g_vitals_fd = -1;
+                    }
+                }
 
-            int in_safe_range = (vs.spo2_pct >= MED_SPO2_MIN_SAFE &&
-                                 vs.heart_rate_bpm >= MED_HR_MIN_SAFE &&
-                                 vs.heart_rate_bpm <= MED_HR_MAX_SAFE);
-
-            if (vitals_lost) {
-                if (in_safe_range) {
-                    if (command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
-                                     "vitals_rm reconnected; nominal infusion resumed") == 0) {
-                        vitals_lost = 0;
+                if (!clear_verified) {
+                    /* Any partial or full clear/readback failure latches KVO_SAFE until
+                     * a subsequent reset succeeds completely. NEVER command INFUSING. */
+                    reset_hold_kvo = 1;
+                    if (ensure_pump_kvo("RESET_FAIL: sensor clear/verify failed -> KVO_SAFE latched") == 0) {
+                        post_audit("RESET_DENY",
+                                   "MED_MSG_RESET_NORMAL failed sensor clear/verify; KVO_SAFE verified and latched");
+                    } else {
+                        post_audit("CMD_FAIL",
+                                   "MED_MSG_RESET_NORMAL failed sensor verify; KVO_SAFE verification on /dev/med/pump failed");
                     }
                 } else {
-                    vitals_lost = 0;
+                    /* Clear & readback succeeded; now require a fresh post-clear in-range sample */
+                    int fresh_ok = 0;
+                    int fresh_io_err = 0;
+                    med_vitals_sample_t fresh;
+                    memset(&fresh, 0, sizeof(fresh));
+                    for (int iter = 0; iter < 10; ++iter) {
+                        if (monotonic_ns() > req_deadline_ns) break;
+                        usleep(50000);
+                        if (g_vitals_fd < 0) break;
+                        int rf = devctl(g_vitals_fd, DCMD_MED_GET_VITALS, &fresh, sizeof(fresh), NULL);
+                        if (rf != EOK) {
+                            close(g_vitals_fd);
+                            g_vitals_fd = -1;
+                            fresh_io_err = 1;
+                            break;
+                        }
+                        if (fresh.vitals_pid != 0 &&
+                            (fresh.vitals_pid != chk.vitals_pid || fresh.seq > chk.seq)) {
+                            fresh_ok = 1;
+                            break;
+                        }
+                    }
+
+                    /* Confirm request is still active and within deadline before commanding INFUSING */
+                    int still_valid = 0;
+                    pthread_mutex_lock(&g_lock);
+                    if (g_reset_active && g_reset_req_seq == req_id &&
+                        monotonic_ns() <= req_deadline_ns) {
+                        still_valid = 1;
+                    }
+                    pthread_mutex_unlock(&g_lock);
+
+                    if (still_valid && fresh_ok && !fresh_io_err &&
+                        fresh.hypoxia_injected == 0 && fresh.drift_injected == 0 &&
+                        is_in_safe_range(&fresh)) {
+                        if (command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
+                                         "Operator reset verified on nominal vitals") == 0) {
+                            ok = 1;
+                            reset_hold_kvo = 0;
+                            hypoxia_tripped = 0;
+                            vitals_lost = 0;
+                            if (last_vitals_pid != 0 && fresh.vitals_pid != last_vitals_pid) {
+                                pthread_mutex_lock(&g_lock);
+                                g_snap.vitals_restarts_seen++;
+                                pthread_mutex_unlock(&g_lock);
+                                char msg[120];
+                                snprintf(msg, sizeof(msg),
+                                         "Observed new vitals_rm PID (old pid=%d -> new pid=%d)",
+                                         last_vitals_pid, fresh.vitals_pid);
+                                post_audit("VITALS_PID_NEW", msg);
+                                slog2f(g_slog_buf, 401, SLOG2_INFO, "%s", msg);
+                            }
+                            last_vitals_pid = fresh.vitals_pid;
+                            vs = fresh;
+                            v_ok = 1;
+                            post_audit("RESET", "Operator cleared synthetic faults and watchdog verified nominal infusion");
+                        } else {
+                            reset_hold_kvo = 1;
+                            post_audit("CMD_FAIL", "MED_MSG_RESET_NORMAL: nominal INFUSING command or verify failed");
+                        }
+                    } else {
+                        reset_hold_kvo = 1;
+                        if (ensure_pump_kvo("RESET_FAIL: post-clear sample unverified -> KVO_SAFE latched") == 0) {
+                            post_audit("RESET_DENY",
+                                       "MED_MSG_RESET_NORMAL failed fresh post-clear sample verify; KVO_SAFE latched");
+                        } else {
+                            post_audit("CMD_FAIL",
+                                       "MED_MSG_RESET_NORMAL failed post-clear verify; KVO_SAFE verification failed");
+                        }
+                    }
                 }
             }
 
-            /* Check synthetic safety thresholds */
-            if (!in_safe_range) {
-                if (!hypoxia_tripped) {
-                    char rsn[64];
-                    snprintf(rsn, sizeof(rsn), "INTERLOCK: SpO2 %d%% / HR %d -> KVO Safe Mode",
-                             vs.spo2_pct, vs.heart_rate_bpm);
-                    if (command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR, rsn) == 0) {
-                        hypoxia_tripped = 1;
-                        post_audit("HYPOXIA_KVO", rsn);
-                    } else {
-                        post_audit("CMD_FAIL", "Hypoxia detected; KVO_SAFE command to /dev/med/pump failed; retrying");
-                    }
+            pthread_mutex_lock(&g_lock);
+            g_reset_ok = ok;
+            g_reset_done_seq = req_id;
+            g_reset_active = 0;
+            pthread_mutex_unlock(&g_lock);
+        } else {
+            /* 1. Regular supervision cycle: read synthetic vitals via devctl() */
+            if (g_vitals_fd < 0) {
+                g_vitals_fd = open(MED_PATH_VITALS, O_RDWR);
+            }
+            if (g_vitals_fd >= 0) {
+                if (devctl(g_vitals_fd, DCMD_MED_GET_VITALS, &vs, sizeof(vs), NULL) == EOK) {
+                    v_ok = 1;
+                } else {
+                    close(g_vitals_fd);
+                    g_vitals_fd = -1;
                 }
-                if (pending_reset != 0) {
-                    post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL rejected: vitals still out of range; pump kept in KVO_SAFE");
-                    pthread_mutex_lock(&g_lock);
-                    g_reset_ok = 0;
-                    g_reset_done_seq = pending_reset;
-                    pthread_mutex_unlock(&g_lock);
+            }
+
+            if (!v_ok) {
+                /* Keep or enter KVO_SAFE; retry if command fails */
+                if (!vitals_lost) {
+                    if (command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR,
+                                     "INTERLOCK: /dev/med/vitals offline -> KVO Safe Mode") == 0) {
+                        vitals_lost = 1;
+                        kvo_cmd_fail_logged = 0;
+                        post_audit("FAULT_KVO", "vitals_rm channel closed; verified pump in KVO_SAFE (1.0 mL/h)");
+                        slog2f(g_slog_buf, 400, SLOG2_CRITICAL, "med_safetyd: vitals_rm offline -> verified KVO_SAFE");
+                    } else if (!kvo_cmd_fail_logged) {
+                        kvo_cmd_fail_logged = 1;
+                        post_audit("CMD_FAIL", "vitals_rm offline; KVO_SAFE command to /dev/med/pump failed; retrying");
+                        slog2f(g_slog_buf, 402, SLOG2_ERROR, "med_safetyd: KVO_SAFE command failed while vitals_rm offline; retrying");
+                    }
+                } else {
+                    if (ensure_pump_kvo("INTERLOCK: /dev/med/vitals offline -> KVO Safe Mode") != 0 &&
+                        !kvo_cmd_fail_logged) {
+                        kvo_cmd_fail_logged = 1;
+                        post_audit("CMD_FAIL", "vitals_rm offline; failed to verify KVO_SAFE on /dev/med/pump");
+                    }
                 }
             } else {
-                if (hypoxia_tripped) {
-                    if (command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
-                                     "Synthetic vitals returned to nominal range; infusion resumed") == 0) {
-                        hypoxia_tripped = 0;
-                        post_audit("RESUME", "Synthetic vitals back in range; verified nominal infusion resumed");
-                    }
-                }
-                if (pending_reset != 0) {
-                    int ok = 0;
-                    if (vs.hypoxia_injected == 0 && vs.drift_injected == 0 &&
-                        command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
-                                     "Operator reset verified on nominal vitals") == 0) {
-                        ok = 1;
-                        post_audit("RESET", "Operator cleared synthetic faults and watchdog verified nominal infusion");
-                    } else {
-                        post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL failed to verify nominal vitals or pump mode");
-                    }
+                kvo_cmd_fail_logged = 0;
+                /* Log observed change in vitals_rm PID */
+                if (last_vitals_pid != 0 && vs.vitals_pid != last_vitals_pid) {
                     pthread_mutex_lock(&g_lock);
-                    g_reset_ok = ok;
-                    g_reset_done_seq = pending_reset;
+                    g_snap.vitals_restarts_seen++;
                     pthread_mutex_unlock(&g_lock);
+                    char msg[120];
+                    snprintf(msg, sizeof(msg),
+                             "Observed new vitals_rm PID (old pid=%d -> new pid=%d)",
+                             last_vitals_pid, vs.vitals_pid);
+                    post_audit("VITALS_PID_NEW", msg);
+                    slog2f(g_slog_buf, 401, SLOG2_INFO, "%s", msg);
+                }
+                last_vitals_pid = vs.vitals_pid;
+
+                if (reset_hold_kvo) {
+                    /* A prior reset failed partially or fully: hold KVO_SAFE and suppress
+                     * automatic nominal resume until a subsequent reset verifies cleanly. */
+                    if (ensure_pump_kvo("RESET_HOLD: KVO_SAFE latched until reset verifies") != 0) {
+                        post_audit("CMD_FAIL", "RESET_HOLD: failed to verify KVO_SAFE on /dev/med/pump");
+                    }
+                } else {
+                    int in_safe_range = is_in_safe_range(&vs);
+
+                    if (vitals_lost) {
+                        if (in_safe_range) {
+                            if (command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
+                                             "vitals_rm reconnected; nominal infusion resumed") == 0) {
+                                vitals_lost = 0;
+                            }
+                        } else {
+                            vitals_lost = 0;
+                        }
+                    }
+
+                    /* Check synthetic safety thresholds */
+                    if (!in_safe_range) {
+                        if (!hypoxia_tripped) {
+                            char rsn[64];
+                            snprintf(rsn, sizeof(rsn), "INTERLOCK: SpO2 %d%% / HR %d -> KVO Safe Mode",
+                                     vs.spo2_pct, vs.heart_rate_bpm);
+                            if (command_pump(PUMP_MODE_KVO_SAFE, MED_PUMP_KVO_ML_HR, rsn) == 0) {
+                                hypoxia_tripped = 1;
+                                post_audit("HYPOXIA_KVO", rsn);
+                            } else {
+                                post_audit("CMD_FAIL", "Hypoxia detected; KVO_SAFE command to /dev/med/pump failed; retrying");
+                            }
+                        }
+                    } else if (hypoxia_tripped) {
+                        if (command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR,
+                                         "Synthetic vitals returned to nominal range; infusion resumed") == 0) {
+                            hypoxia_tripped = 0;
+                            post_audit("RESUME", "Synthetic vitals back in range; verified nominal infusion resumed");
+                        }
+                    }
                 }
             }
         }
@@ -353,7 +471,7 @@ int main(void) {
     med_ctrl_msg_t msg;
     struct _msg_info minfo;
     while (1) {
-        int rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), &minfo);
+        rcvid_t rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), &minfo);
         if (rcvid == -1) continue;
         if (rcvid == 0) continue;
 
@@ -369,37 +487,23 @@ int main(void) {
                 MsgError(rcvid, EACCES);
                 continue;
             }
-            /* Step 1: Clear synthetic fault flags on /dev/med/vitals and verify readback.
-             * If /dev/med/vitals is offline or fails, NEVER command INFUSING. */
-            int vitals_ok = 0;
-            int vfd = open(MED_PATH_VITALS, O_RDWR);
-            if (vfd >= 0) {
-                int32_t z = 0;
-                int r1 = devctl(vfd, DCMD_MED_SET_HYPOXIA, &z, sizeof(z), NULL);
-                int r2 = devctl(vfd, DCMD_MED_SET_DRIFT, &z, sizeof(z), NULL);
-                med_vitals_sample_t chk;
-                memset(&chk, 0, sizeof(chk));
-                int r3 = devctl(vfd, DCMD_MED_GET_VITALS, &chk, sizeof(chk), NULL);
-                close(vfd);
-                if (r1 == EOK && r2 == EOK && r3 == EOK &&
-                    chk.hypoxia_injected == 0 && chk.drift_injected == 0) {
-                    vitals_ok = 1;
-                }
-            }
-            if (!vitals_ok) {
-                post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL failed: /dev/med/vitals offline; pump kept in safe state");
-                MsgError(rcvid, EIO);
-                continue;
-            }
 
-            /* Step 2: Hand off to watchdog_thread (single nominal-return authority) */
+            /* Hand off the entire clear + verify + nominal-return sequence to
+             * watchdog_thread with an explicit monotonic deadline (2.5 s) and a
+             * 3.0 s caller wait ceiling so expired requests are never applied late. */
+            uint64_t now_ns = monotonic_ns();
+            uint64_t deadline_ns = now_ns + 2500000000ULL;
+            uint64_t wait_limit_ns = now_ns + 3000000000ULL;
+
             pthread_mutex_lock(&g_lock);
             uint32_t req_id = ++g_reset_req_seq;
+            g_reset_deadline_ns = deadline_ns;
+            g_reset_active = 1;
             pthread_mutex_unlock(&g_lock);
 
             int done = 0, ok = 0;
-            for (int iter = 0; iter < 40; ++iter) {
-                usleep(50000);
+            while (monotonic_ns() < wait_limit_ns) {
+                usleep(25000);
                 pthread_mutex_lock(&g_lock);
                 if (g_reset_done_seq == req_id) {
                     done = 1;
@@ -408,8 +512,23 @@ int main(void) {
                 pthread_mutex_unlock(&g_lock);
                 if (done) break;
             }
+
+            if (!done) {
+                pthread_mutex_lock(&g_lock);
+                if (g_reset_done_seq == req_id) {
+                    done = 1;
+                    ok = g_reset_ok;
+                } else {
+                    g_reset_active = 0;
+                }
+                pthread_mutex_unlock(&g_lock);
+            }
+
             if (done && ok) {
                 MsgReply(rcvid, EOK, "OK", 3);
+            } else if (!done) {
+                post_audit("RESET_DENY", "MED_MSG_RESET_NORMAL timed out before watchdog completion; request cancelled");
+                MsgError(rcvid, ETIMEDOUT);
             } else {
                 MsgError(rcvid, EIO);
             }
