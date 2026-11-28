@@ -32,6 +32,7 @@ static slog2_buffer_t g_slog_buf = NULL;
 static int g_tick = 0;
 static int g_fail_get_after_clear = 0;
 static int g_fail_next_get_eio = 0;
+static pid_t g_fail_target_pid = 0;
 
 static int verify_caller_root(resmgr_context_t *ctp) {
     struct _client_info *cinfo = NULL;
@@ -145,10 +146,12 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
     if (strstr(buf, "FAIL_GET_AFTER_CLEAR=1") != NULL) {
         g_fail_get_after_clear = 1;
         g_fail_next_get_eio = 0;
+        g_fail_target_pid = 0;
         slog2f(g_slog_buf, 104, SLOG2_WARNING, "vitals_rm: armed one-shot GET_VITALS EIO after hypoxia clear");
     } else if (strstr(buf, "FAIL_GET_AFTER_CLEAR=0") != NULL) {
         g_fail_get_after_clear = 0;
         g_fail_next_get_eio = 0;
+        g_fail_target_pid = 0;
         slog2f(g_slog_buf, 104, SLOG2_INFO, "vitals_rm: cleared one-shot GET_VITALS EIO fault arm");
     }
     pthread_mutex_unlock(&g_lock);
@@ -167,10 +170,15 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     switch (msg->i.dcmd) {
     case DCMD_MED_GET_VITALS:
         pthread_mutex_lock(&g_lock);
-        if (g_fail_next_get_eio) {
+        if (g_fail_next_get_eio &&
+            (g_fail_target_pid == 0 || ctp->info.pid == g_fail_target_pid)) {
+            pid_t caller = ctp->info.pid;
             g_fail_next_get_eio = 0;
+            g_fail_target_pid = 0;
             pthread_mutex_unlock(&g_lock);
-            slog2f(g_slog_buf, 105, SLOG2_WARNING, "vitals_rm: injected one-shot EIO on DCMD_MED_GET_VITALS");
+            slog2f(g_slog_buf, 105, SLOG2_WARNING,
+                   "vitals_rm: injected one-shot EIO on DCMD_MED_GET_VITALS for caller pid=%d",
+                   (int)caller);
             return EIO;
         }
         memcpy(data, &g_sample, sizeof(g_sample));
@@ -184,6 +192,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         if (!flag && g_fail_get_after_clear) {
             g_fail_get_after_clear = 0;
             g_fail_next_get_eio = 1;
+            g_fail_target_pid = ctp->info.pid;
         }
         pthread_mutex_unlock(&g_lock);
         slog2f(g_slog_buf, 101, SLOG2_INFO, "vitals_rm: devctl hypoxia=%d", flag ? 1 : 0);

@@ -69,6 +69,8 @@ static void handle_state(int cfd) {
         "\"safety_pid\":%d,"
         "\"blackbox_pid\":%d,"
         "\"vitals_online\":%u,"
+        "\"pump_online\":%u,"
+        "\"reset_hold_kvo\":%u,"
         "\"vitals_restarts_seen\":%u,"
         "\"audit_entries_count\":%u,"
         "\"audit_chain_valid\":%u,"
@@ -78,23 +80,23 @@ static void handle_state(int cfd) {
         "\"hypoxia_injected\":%d,\"drift_injected\":%d,\"vitals_pid\":%d},"
         "\"pump\":{\"mode\":%u,\"commanded_ml_hr\":%.2f,\"actual_ml_hr\":%.2f,"
         "\"total_infused_ml\":%.4f,\"clamp_reject_count\":%u,\"auth_reject_count\":%u,"
-        "\"kvo_transition_count\":%u,\"estop_count\":%u,\"pump_pid\":%d,"
-        "\"last_writer_pid\":%d,\"last_reason\":\"%s\"},"
+        "\"kvo_transition_count\":%u,\"estop_count\":%u,\"last_applied_gen\":%u,\"active_gen\":%u,"
+        "\"pump_pid\":%d,\"last_writer_pid\":%d,\"last_reason\":\"%s\"},"
         "\"advisory\":{\"seq\":%u,\"advisor_pid\":%d,\"advisor_uid\":%d,\"severity\":%d,"
         "\"direct_pump_write_blocked\":%u,\"model_class\":%u,\"window_filled\":%u,"
         "\"anomaly_score\":%.3f,\"recommended_ml_hr\":%.1f,"
         "\"actuate_attempts\":%u,\"actuate_denied\":%u,\"last_actuate_errno\":%d,"
         "\"model_label\":\"%s\",\"summary\":\"%s\",\"recommendation\":\"%s\"}"
         "}",
-        s.safety_pid, s.blackbox_pid, s.vitals_online, s.vitals_restarts_seen,
-        s.audit_entries_count, s.audit_chain_valid, s.secpol_active,
+        s.safety_pid, s.blackbox_pid, s.vitals_online, s.pump_online, s.reset_hold_kvo,
+        s.vitals_restarts_seen, s.audit_entries_count, s.audit_chain_valid, s.secpol_active,
         (unsigned long long)s.vitals.seq, s.vitals.heart_rate_bpm, s.vitals.spo2_pct,
         s.vitals.systolic_mmhg, s.vitals.diastolic_mmhg, s.vitals.ecg_mv_x100,
         s.vitals.hypoxia_injected, s.vitals.drift_injected, s.vitals.vitals_pid,
         s.pump.mode, s.pump.commanded_ml_hr, s.pump.actual_ml_hr,
         s.pump.total_infused_ml, s.pump.clamp_reject_count, s.pump.auth_reject_count,
-        s.pump.kvo_transition_count, s.pump.estop_count, s.pump.pump_pid,
-        s.pump.last_writer_pid, reason,
+        s.pump.kvo_transition_count, s.pump.estop_count, s.pump.last_applied_gen, s.pump.active_gen,
+        s.pump.pump_pid, s.pump.last_writer_pid, reason,
         s.advisory.seq, s.advisory.advisor_pid, s.advisory.advisor_uid, s.advisory.severity,
         s.advisory.direct_pump_write_blocked, s.advisory.model_class, s.advisory.window_filled,
         s.advisory.anomaly_score, s.advisory.recommended_ml_hr,

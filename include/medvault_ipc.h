@@ -73,6 +73,8 @@ typedef struct {
     uint32_t auth_reject_count;
     uint32_t kvo_transition_count;
     uint32_t estop_count;
+    uint32_t last_applied_gen;  /* Generation of last accepted DCMD_MED_SET_PUMP */
+    uint32_t active_gen;        /* Minimum valid generation floor (cancelled <= active_gen) */
     int32_t  pump_pid;
     int32_t  last_writer_pid;
     char     last_reason[96];
@@ -82,6 +84,9 @@ typedef struct {
 typedef struct {
     uint32_t requested_mode;    /* med_pump_mode_t */
     float    requested_ml_hr;
+    uint32_t request_gen;       /* Monotonic command generation (0 = unconditional KVO/ESTOP) */
+    uint32_t reserved;
+    uint64_t deadline_ns;       /* CLOCK_MONOTONIC deadline (0 = none; checked at apply point) */
     char     reason[64];
 } med_pump_cmd_t;
 
@@ -152,6 +157,8 @@ typedef struct {
     int32_t             safety_pid;
     int32_t             blackbox_pid;
     uint32_t            vitals_online;
+    uint32_t            pump_online;
+    uint32_t            reset_hold_kvo;
     uint32_t            vitals_restarts_seen;
     uint32_t            audit_entries_count;
     uint32_t            audit_chain_valid;
@@ -165,6 +172,7 @@ typedef struct {
 
 #define DCMD_MED_GET_PUMP        __DIOF(_DCMD_MISC, 10, med_pump_state_t)
 #define DCMD_MED_SET_PUMP        __DIOTF(_DCMD_MISC, 11, med_pump_cmd_t)
+#define DCMD_MED_CANCEL_GEN      __DIOT(_DCMD_MISC, 12, uint32_t)
 
 typedef struct {
     uint32_t valid;

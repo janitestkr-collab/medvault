@@ -1,7 +1,8 @@
 /*
  * pump_rm — QNX OS 8.0 Resource Manager (/dev/med/pump)
  * Enforces hardware-style hard dose bounds, Keep-Vein-Open (KVO) fail-safe mode,
- * and strict caller credential verification (UID/secpol) to block rogue writes.
+ * strict caller credential verification (UID/secpol), and generation/deadline
+ * guards so expired or cancelled INFUSING commands are rejected at apply time.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -33,6 +34,18 @@ static uid_t g_allowed_writer_uid = 0; /* Required effective UID (0) for pump wr
 static uint32_t g_cmd_seq = 0;
 static uint32_t g_infuse_cmd_count = 0;
 static uint32_t g_kvo_cmd_count = 0;
+
+/* Root-only fault-injection hooks for automated timeout & GET-verify failure tests */
+static uint32_t g_delay_next_infuse_ms = 0;
+static int      g_fail_get_after_infuse = 0;
+static int      g_fail_next_get_eio = 0;
+static pid_t    g_fail_get_target_pid = 0;
+
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
 
 static void audit_log(const char *ev_type, const char *detail) {
     int fd = open(MED_PATH_BLACKBOX, O_RDWR);
@@ -98,15 +111,16 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
 
     static const char *kModes[] = { "INFUSING", "KVO_SAFE", "ESTOP" };
-    char buf[384];
+    char buf[448];
     pthread_mutex_lock(&g_lock);
     const char *mstr = (g_pump.mode <= PUMP_MODE_ESTOP) ? kModes[g_pump.mode] : "UNKNOWN";
     int len = snprintf(buf, sizeof(buf),
-        "mode=%s actual=%.2f cmd=%.2f total=%.4f pid=%d writer=%d auth_deny=%u kvo=%u clamp=%u cmds=%u infuse_cmds=%u kvo_cmds=%u reason=\"%s\"\n",
+        "mode=%s actual=%.2f cmd=%.2f total=%.4f pid=%d writer=%d auth_deny=%u kvo=%u clamp=%u cmds=%u infuse_cmds=%u kvo_cmds=%u gen=%u active_gen=%u reason=\"%s\"\n",
         mstr, g_pump.actual_ml_hr, g_pump.commanded_ml_hr, g_pump.total_infused_ml,
         g_pump.pump_pid, g_pump.last_writer_pid, g_pump.auth_reject_count,
         g_pump.kvo_transition_count, g_pump.clamp_reject_count,
-        g_cmd_seq, g_infuse_cmd_count, g_kvo_cmd_count, g_pump.last_reason);
+        g_cmd_seq, g_infuse_cmd_count, g_kvo_cmd_count,
+        g_pump.last_applied_gen, g_pump.active_gen, g_pump.last_reason);
     pthread_mutex_unlock(&g_lock);
 
     if (ocb->offset >= len) {
@@ -120,6 +134,51 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
     return _RESMGR_NOREPLY;
 }
 
+static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
+    int status = iofunc_write_verify(ctp, msg, ocb, NULL);
+    if (status != EOK) return status;
+
+    pid_t pid = 0;
+    uid_t uid = 0;
+    if (verify_authorized_writer(ctp, &pid, &uid) != EOK) {
+        return EACCES;
+    }
+
+    char buf[128];
+    size_t nbytes = msg->i.nbytes < sizeof(buf) - 1 ? msg->i.nbytes : sizeof(buf) - 1;
+    if (resmgr_msgget(ctp, buf, nbytes, sizeof(msg->i)) < 0) return errno;
+    buf[nbytes] = '\0';
+
+    pthread_mutex_lock(&g_lock);
+    const char *p_delay = strstr(buf, "DELAY_NEXT_INFUSE_MS=");
+    if (p_delay != NULL) {
+        long ms = strtol(p_delay + 21, NULL, 10);
+        if (ms < 0) ms = 0;
+        if (ms > 5000) ms = 5000;
+        g_delay_next_infuse_ms = (uint32_t)ms;
+        slog2f(g_slog_buf, 204, SLOG2_WARNING,
+               "pump_rm: armed one-shot INFUSING delay=%u ms (by pid=%d)",
+               g_delay_next_infuse_ms, (int)pid);
+    }
+    if (strstr(buf, "FAIL_GET_AFTER_INFUSE=1") != NULL) {
+        g_fail_get_after_infuse = 1;
+        g_fail_next_get_eio = 0;
+        g_fail_get_target_pid = 0;
+        slog2f(g_slog_buf, 204, SLOG2_WARNING,
+               "pump_rm: armed one-shot GET_PUMP EIO after INFUSING (by pid=%d)", (int)pid);
+    } else if (strstr(buf, "FAIL_GET_AFTER_INFUSE=0") != NULL) {
+        g_fail_get_after_infuse = 0;
+        g_fail_next_get_eio = 0;
+        g_fail_get_target_pid = 0;
+        slog2f(g_slog_buf, 204, SLOG2_INFO,
+               "pump_rm: cleared GET_PUMP EIO fault arm (by pid=%d)", (int)pid);
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    _IO_SET_WRITE_NBYTES(ctp, msg->i.nbytes);
+    return EOK;
+}
+
 static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb) {
     int status = iofunc_devctl_default(ctp, msg, ocb);
     if (status != _RESMGR_DEFAULT) return status;
@@ -130,10 +189,69 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     switch (msg->i.dcmd) {
     case DCMD_MED_GET_PUMP:
         pthread_mutex_lock(&g_lock);
+        if (g_fail_next_get_eio &&
+            (g_fail_get_target_pid == 0 || ctp->info.pid == g_fail_get_target_pid)) {
+            pid_t caller = ctp->info.pid;
+            g_fail_next_get_eio = 0;
+            g_fail_get_target_pid = 0;
+            pthread_mutex_unlock(&g_lock);
+            slog2f(g_slog_buf, 205, SLOG2_WARNING,
+                   "pump_rm: injected one-shot EIO on DCMD_MED_GET_PUMP for caller pid=%d",
+                   (int)caller);
+            return EIO;
+        }
         memcpy(data, &g_pump, sizeof(g_pump));
         pthread_mutex_unlock(&g_lock);
         nbytes = (int)sizeof(g_pump);
         break;
+
+    case DCMD_MED_CANCEL_GEN: {
+        pid_t caller_pid = 0;
+        uid_t caller_uid = 0;
+        if (verify_authorized_writer(ctp, &caller_pid, &caller_uid) != EOK) {
+            pthread_mutex_lock(&g_lock);
+            g_pump.auth_reject_count++;
+            pthread_mutex_unlock(&g_lock);
+            return EACCES;
+        }
+        uint32_t cancel_gen = *(uint32_t *)data;
+        uint32_t reverted = 0;
+        uint32_t cseq = 0;
+        uint32_t active_g = 0;
+        uint32_t cur_mode = 0;
+
+        pthread_mutex_lock(&g_lock);
+        if (cancel_gen > g_pump.active_gen) {
+            g_pump.active_gen = cancel_gen;
+        }
+        active_g = g_pump.active_gen;
+        if (g_pump.mode == PUMP_MODE_INFUSING && g_pump.last_applied_gen <= g_pump.active_gen) {
+            g_pump.mode = PUMP_MODE_KVO_SAFE;
+            g_pump.commanded_ml_hr = MED_PUMP_KVO_ML_HR;
+            g_pump.actual_ml_hr = MED_PUMP_KVO_ML_HR;
+            g_pump.last_writer_pid = (int32_t)caller_pid;
+            g_pump.last_applied_gen = g_pump.active_gen;
+            g_pump.kvo_transition_count++;
+            snprintf(g_pump.last_reason, sizeof(g_pump.last_reason),
+                     "CANCEL_GEN %u -> KVO_SAFE", cancel_gen);
+            g_kvo_cmd_count++;
+            g_cmd_seq++;
+            cseq = g_cmd_seq;
+            reverted = 1;
+        }
+        cur_mode = g_pump.mode;
+        pthread_mutex_unlock(&g_lock);
+
+        if (reverted) {
+            slog2f(g_slog_buf, 202, SLOG2_WARNING,
+                   "PUMP_CMD seq=%u gen=%u mode=KVO_SAFE rate=%.1f pid=%d reason=CANCEL_GEN %u -> KVO_SAFE",
+                   cseq, active_g, MED_PUMP_KVO_ML_HR, (int)caller_pid, cancel_gen);
+        }
+        slog2f(g_slog_buf, 203, SLOG2_INFO,
+               "PUMP_CANCEL cancel_gen=%u active_gen=%u reverted=%u mode=%u pid=%d",
+               cancel_gen, active_g, reverted, cur_mode, (int)caller_pid);
+        break;
+    }
 
     case DCMD_MED_SET_PUMP: {
         pid_t caller_pid = 0;
@@ -149,38 +267,91 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EACCES;
         }
 
-        med_pump_cmd_t *cmd = (med_pump_cmd_t *)data;
-        pthread_mutex_lock(&g_lock);
+        med_pump_cmd_t cmd_copy;
+        memcpy(&cmd_copy, data, sizeof(cmd_copy));
+        cmd_copy.reason[sizeof(cmd_copy.reason) - 1] = '\0';
 
-        if (cmd->requested_ml_hr < MED_PUMP_MIN_ML_HR || cmd->requested_ml_hr > MED_PUMP_MAX_ML_HR) {
+        if (cmd_copy.requested_ml_hr < MED_PUMP_MIN_ML_HR || cmd_copy.requested_ml_hr > MED_PUMP_MAX_ML_HR) {
+            pthread_mutex_lock(&g_lock);
             g_pump.clamp_reject_count++;
             snprintf(g_pump.last_reason, sizeof(g_pump.last_reason),
                      "CLAMP REJECT: %.1f mL/h exceeds %.1f mL/h safety ceiling",
-                     cmd->requested_ml_hr, MED_PUMP_MAX_ML_HR);
+                     cmd_copy.requested_ml_hr, MED_PUMP_MAX_ML_HR);
+            char r_copy[96];
+            snprintf(r_copy, sizeof(r_copy), "%s", g_pump.last_reason);
             pthread_mutex_unlock(&g_lock);
-            audit_log("CLAMP_BLOCK", g_pump.last_reason);
+            audit_log("CLAMP_BLOCK", r_copy);
             return EINVAL;
         }
 
-        uint32_t prev_mode = g_pump.mode;
-        g_pump.mode = cmd->requested_mode;
-        g_pump.commanded_ml_hr = cmd->requested_ml_hr;
-        g_pump.last_writer_pid = (int32_t)caller_pid;
-        snprintf(g_pump.last_reason, sizeof(g_pump.last_reason), "%s", cmd->reason);
+        /* Fault-injection delay hook for INFUSING commands: sleep BEFORE apply-point check */
+        if (cmd_copy.requested_mode == PUMP_MODE_INFUSING) {
+            uint32_t delay_ms = 0;
+            pthread_mutex_lock(&g_lock);
+            if (g_delay_next_infuse_ms > 0) {
+                delay_ms = g_delay_next_infuse_ms;
+                g_delay_next_infuse_ms = 0;
+            }
+            pthread_mutex_unlock(&g_lock);
+            if (delay_ms > 0) {
+                slog2f(g_slog_buf, 204, SLOG2_WARNING,
+                       "pump_rm: delaying INFUSING gen=%u by %u ms before apply-point check",
+                       cmd_copy.request_gen, delay_ms);
+                usleep((useconds_t)delay_ms * 1000U);
+            }
+        }
 
-        if (cmd->requested_mode == PUMP_MODE_ESTOP) {
+        pthread_mutex_lock(&g_lock);
+
+        /* Apply-point deadline and generation guards for INFUSING commands.
+         * KVO_SAFE and ESTOP are safety fallbacks and are NEVER rejected for expiry/gen. */
+        if (cmd_copy.requested_mode == PUMP_MODE_INFUSING) {
+            if (cmd_copy.deadline_ns != 0 && monotonic_ns() > cmd_copy.deadline_ns) {
+                pthread_mutex_unlock(&g_lock);
+                slog2f(g_slog_buf, 203, SLOG2_WARNING,
+                       "PUMP_REJECT gen=%u reason=EXPIRED pid=%d",
+                       cmd_copy.request_gen, (int)caller_pid);
+                return ETIMEDOUT;
+            }
+            if (cmd_copy.request_gen != 0 && cmd_copy.request_gen <= g_pump.active_gen) {
+                uint32_t active_g = g_pump.active_gen;
+                pthread_mutex_unlock(&g_lock);
+                slog2f(g_slog_buf, 203, SLOG2_WARNING,
+                       "PUMP_REJECT gen=%u reason=STALE_GEN active_gen=%u pid=%d",
+                       cmd_copy.request_gen, active_g, (int)caller_pid);
+                return ESTALE;
+            }
+        } else if (cmd_copy.request_gen > g_pump.active_gen) {
+            /* Safety fallback with newer generation advances floor to invalidate older INFUSING */
+            g_pump.active_gen = cmd_copy.request_gen;
+        }
+
+        uint32_t prev_mode = g_pump.mode;
+        g_pump.mode = cmd_copy.requested_mode;
+        g_pump.commanded_ml_hr = cmd_copy.requested_ml_hr;
+        g_pump.last_writer_pid = (int32_t)caller_pid;
+        g_pump.last_applied_gen = cmd_copy.request_gen;
+        snprintf(g_pump.last_reason, sizeof(g_pump.last_reason), "%s", cmd_copy.reason);
+
+        if (cmd_copy.requested_mode == PUMP_MODE_ESTOP) {
             g_pump.actual_ml_hr = 0.0f;
             if (prev_mode != PUMP_MODE_ESTOP) g_pump.estop_count++;
-        } else if (cmd->requested_mode == PUMP_MODE_KVO_SAFE) {
+        } else if (cmd_copy.requested_mode == PUMP_MODE_KVO_SAFE) {
             g_pump.actual_ml_hr = MED_PUMP_KVO_ML_HR;
             if (prev_mode != PUMP_MODE_KVO_SAFE) g_pump.kvo_transition_count++;
             g_kvo_cmd_count++;
         } else {
-            g_pump.actual_ml_hr = cmd->requested_ml_hr;
+            g_pump.actual_ml_hr = cmd_copy.requested_ml_hr;
             g_infuse_cmd_count++;
+            if (g_fail_get_after_infuse) {
+                g_fail_get_after_infuse = 0;
+                g_fail_next_get_eio = 1;
+                g_fail_get_target_pid = caller_pid;
+            }
         }
         g_cmd_seq++;
         uint32_t cseq = g_cmd_seq;
+        uint32_t cgen = g_pump.last_applied_gen;
         float arate = g_pump.actual_ml_hr;
         uint32_t amode = g_pump.mode;
         char creason[96];
@@ -190,10 +361,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             static const char *kModeStrs[] = { "INFUSING", "KVO_SAFE", "ESTOP" };
             const char *ms = (amode <= PUMP_MODE_ESTOP) ? kModeStrs[amode] : "UNKNOWN";
             slog2f(g_slog_buf, 202, SLOG2_INFO,
-                   "PUMP_CMD seq=%u mode=%s rate=%.1f pid=%d reason=%s",
-                   cseq, ms, arate, (int)caller_pid, creason);
+                   "PUMP_CMD seq=%u gen=%u mode=%s rate=%.1f pid=%d reason=%s",
+                   cseq, cgen, ms, arate, (int)caller_pid, creason);
         }
-        nbytes = (int)sizeof(*cmd);
+        nbytes = (int)sizeof(cmd_copy);
         break;
     }
 
@@ -239,6 +410,7 @@ int main(void) {
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &cfuncs, _RESMGR_IO_NFUNCS, &ifuncs);
     cfuncs.open = io_open;
     ifuncs.read = io_read;
+    ifuncs.write = io_write;
     ifuncs.devctl = io_devctl;
 
     iofunc_attr_t attr;
