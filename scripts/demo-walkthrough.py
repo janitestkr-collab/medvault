@@ -24,11 +24,34 @@ SPDX-License-Identifier: MIT
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+
+
+def parse_pump_info(pump_text: str) -> dict:
+    def grab(pat: str, default: int = -1) -> int:
+        m = re.search(pat, pump_text)
+        return int(m.group(1)) if m else default
+
+    def grab_float(pat: str, default: float = -1.0) -> float:
+        m = re.search(pat, pump_text)
+        return float(m.group(1)) if m else default
+
+    m_mode = re.search(r"mode=(\w+)", pump_text)
+    return {
+        "mode": m_mode.group(1) if m_mode else "UNKNOWN",
+        "actual": grab_float(r"actual=([0-9]+(?:\.[0-9]+)?)"),
+        "pid": grab(r"pid=(\d+)"),
+        "cmds": grab(r"cmds=(\d+)"),
+        "infuse_cmds": grab(r"infuse_cmds=(\d+)"),
+        "kvo_cmds": grab(r"kvo_cmds=(\d+)"),
+        "gen": grab(r"gen=(\d+)"),
+        "active_gen": grab(r"active_gen=(\d+)"),
+    }
 
 
 def run_ssh(port: int, user: str, key: str, cmd: str) -> tuple[int, str]:
@@ -101,6 +124,7 @@ def main() -> int:
     ap.add_argument("--user", default="root")
     ap.add_argument("--key", default="")
     ap.add_argument("--verify", action="store_true", help="Fail with non-zero exit code if any assertion fails.")
+    ap.add_argument("--only-6h", action="store_true", help="Run only Step 6h (frozen-seq & SIGSTOP-hung sensor verification).")
     args = ap.parse_args()
 
     failures: list[str] = []
@@ -111,8 +135,108 @@ def main() -> int:
         if not cond:
             failures.append(msg)
 
+    def run_step_6h():
+        # Step 6h: Frozen Sensor (seq stall) & Hung Sensor (SIGSTOP) Fail-Safe Test (G3g HIGH #3 / G3i HIGH #1)
+        print("\n=== 6h. Frozen-Seq & Hung-Sensor (SIGSTOP) Watchdog Fail-Safe Test ===")
+        vitals_stopped = False
+        try:
+            # Part A: Responsive sensor with frozen seq -> STALE_KVO
+            rc_fz, _ = run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=1 > /dev/med/vitals")
+            s_fz = fetch_state(args.http_port)
+            for _ in range(30):
+                st = fetch_state(args.http_port)
+                s_fz = st
+                if st["vitals_online"] == 0 and st["pump_online"] == 1 and st["pump"]["mode"] == 1:
+                    break
+                time.sleep(0.5)
+            _, pump_fz = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+            pfz = parse_pump_info(pump_fz)
+            _, bb_fz = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/blackbox | tail -n 8")
+            print(f"  Frozen-seq state: vitals_online={s_fz['vitals_online']} pump_online={s_fz['pump_online']} mode={s_fz['pump']['mode']} snap_rate={s_fz['pump']['actual_ml_hr']:.2f} | direct: {pump_fz}")
+            run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=0 > /dev/med/vitals")
+            s_unfz = None
+            for _ in range(30):
+                st = fetch_state(args.http_port)
+                if (st["vitals_online"] == 1 and st["pump_online"] == 1 and
+                        st["pump"]["mode"] == 0 and abs(st["pump"]["actual_ml_hr"] - 10.0) < 0.05):
+                    s_unfz = st
+                    break
+                time.sleep(0.3)
+            _, pump_unfz = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+            punfz = parse_pump_info(pump_unfz)
+            if s_unfz is not None:
+                print(f"  Unfrozen state: vitals_online={s_unfz['vitals_online']} pump_online={s_unfz['pump_online']} mode={s_unfz['pump']['mode']} snap_rate={s_unfz['pump']['actual_ml_hr']:.2f} | direct: {pump_unfz}")
+            else:
+                print(f"  Unfrozen state: TIMEOUT | direct: {pump_unfz}")
+
+            # Part B: Alive but hung vitals_rm (SIGSTOP) -> bounded TimerTimeout -> KVO_SAFE
+            rc_stp, _ = run_ssh(args.ssh_port, args.user, args.key, "slay -s STOP vitals_rm")
+            vitals_stopped = True
+            s_hung = fetch_state(args.http_port)
+            for _ in range(30):
+                st = fetch_state(args.http_port)
+                s_hung = st
+                if st["vitals_online"] == 0 and st["pump_online"] == 1 and st["pump"]["mode"] == 1:
+                    break
+                time.sleep(0.5)
+            _, pump_hung = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+            phung = parse_pump_info(pump_hung)
+            print(f"  SIGSTOP-hung vitals state: vitals_online={s_hung['vitals_online']} pump_online={s_hung['pump_online']} mode={s_hung['pump']['mode']} snap_rate={s_hung['pump']['actual_ml_hr']:.2f} | direct: {pump_hung}")
+            run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
+            vitals_stopped = False
+            s_cont = None
+            for _ in range(30):
+                st = fetch_state(args.http_port)
+                if (st["vitals_online"] == 1 and st["pump_online"] == 1 and
+                        st["pump"]["mode"] == 0 and abs(st["pump"]["actual_ml_hr"] - 10.0) < 0.05):
+                    s_cont = st
+                    break
+                time.sleep(0.3)
+            _, pump_cont = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+            pcont = parse_pump_info(pump_cont)
+            if s_cont is not None:
+                print(f"  SIGCONT state: vitals_online={s_cont['vitals_online']} pump_online={s_cont['pump_online']} mode={s_cont['pump']['mode']} snap_rate={s_cont['pump']['actual_ml_hr']:.2f} | direct: {pump_cont}")
+            else:
+                print(f"  SIGCONT state: TIMEOUT | direct: {pump_cont}")
+
+            if args.verify:
+                fz_snap_rate = s_fz["pump"]["actual_ml_hr"]
+                check(rc_fz == 0 and s_fz["vitals_online"] == 0 and s_fz["pump_online"] == 1 and
+                      s_fz["pump"]["mode"] == 1 and abs(fz_snap_rate - 1.0) < 0.05 and
+                      pfz["mode"] == "KVO_SAFE" and abs(pfz["actual"] - 1.0) < 0.05,
+                      f"Frozen vitals seq triggered KVO_SAFE 1.0 mL/h and vitals_online=0 (online={s_fz['vitals_online']}, pump_online={s_fz['pump_online']}, mode={s_fz['pump']['mode']}, snap_rate={fz_snap_rate:.2f}, pump_mode={pfz['mode']}, pump_rate={pfz['actual']:.2f})")
+                check("STALE_KVO" in bb_fz, "Blackbox logged STALE_KVO on frozen vitals seq")
+                unfz_snap_rate = s_unfz["pump"]["actual_ml_hr"] if s_unfz is not None else -1.0
+                check(s_unfz is not None and s_unfz["vitals_online"] == 1 and s_unfz["pump_online"] == 1 and
+                      s_unfz["pump"]["mode"] == 0 and abs(unfz_snap_rate - 10.0) < 0.05 and
+                      punfz["mode"] == "INFUSING" and abs(punfz["actual"] - 10.0) < 0.05,
+                      f"Unfreezing vitals seq restored vitals_online=1 and INFUSING 10.0 mL/h (online={s_unfz['vitals_online'] if s_unfz else -1}, pump_online={s_unfz['pump_online'] if s_unfz else -1}, mode={s_unfz['pump']['mode'] if s_unfz else -1}, snap_rate={unfz_snap_rate:.2f}, pump_mode={punfz['mode']}, pump_rate={punfz['actual']:.2f})")
+                hung_snap_rate = s_hung["pump"]["actual_ml_hr"]
+                check(rc_stp == 1 and s_hung["vitals_online"] == 0 and s_hung["pump_online"] == 1 and
+                      s_hung["pump"]["mode"] == 1 and abs(hung_snap_rate - 1.0) < 0.05 and
+                      phung["mode"] == "KVO_SAFE" and abs(phung["actual"] - 1.0) < 0.05,
+                      f"Hung vitals_rm (SIGSTOP) timed out cleanly into KVO_SAFE 1.0 mL/h (slay_rc={rc_stp}, online={s_hung['vitals_online']}, pump_online={s_hung['pump_online']}, mode={s_hung['pump']['mode']}, snap_rate={hung_snap_rate:.2f}, pump_mode={phung['mode']}, pump_rate={phung['actual']:.2f})")
+                cont_snap_rate = s_cont["pump"]["actual_ml_hr"] if s_cont is not None else -1.0
+                check(s_cont is not None and s_cont["vitals_online"] == 1 and s_cont["pump_online"] == 1 and
+                      s_cont["pump"]["mode"] == 0 and abs(cont_snap_rate - 10.0) < 0.05 and
+                      pcont["mode"] == "INFUSING" and abs(pcont["actual"] - 10.0) < 0.05,
+                      f"SIGCONT on vitals_rm restored vitals_online=1 and INFUSING 10.0 mL/h (online={s_cont['vitals_online'] if s_cont else -1}, pump_online={s_cont['pump_online'] if s_cont else -1}, mode={s_cont['pump']['mode'] if s_cont else -1}, snap_rate={cont_snap_rate:.2f}, pump_mode={pcont['mode']}, pump_rate={pcont['actual']:.2f})")
+        finally:
+            if vitals_stopped:
+                run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
+            run_ssh(args.ssh_port, args.user, args.key, "echo 'FREEZE_SEQ=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+
     # Ensure clean nominal baseline before verification steps
-    run_ssh(args.ssh_port, args.user, args.key, "echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals; sleep 4")
+    run_ssh(args.ssh_port, args.user, args.key, "echo 'FREEZE_SEQ=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals; sleep 4")
+    if args.only_6h:
+        run_step_6h()
+        if failures:
+            print(f"\nSUMMARY: {len(failures)} FAILURE(S):")
+            for f in failures:
+                print("  -", f)
+            return 1
+        print("\nSUMMARY: ALL CHECKS PASSED")
+        return 0
 
     steps = [
         ("1. Target environment, /dev/med resource managers, secpol ACL, and pidin",
@@ -270,22 +394,6 @@ def main() -> int:
 
     # Step 6d: Partial-Reset Readback EIO Fault-Injection Test
     print("\n=== 6d. Partial-Reset Readback EIO Test (clear succeeds, verify read fails -> KVO latched, 0 INFUSING cmds) ===")
-    import re
-
-    def parse_pump_info(pump_text: str) -> dict:
-        def grab(pat: str, default: int = -1) -> int:
-            m = re.search(pat, pump_text)
-            return int(m.group(1)) if m else default
-        m_mode = re.search(r"mode=(\w+)", pump_text)
-        return {
-            "mode": m_mode.group(1) if m_mode else "UNKNOWN",
-            "pid": grab(r"pid=(\d+)"),
-            "cmds": grab(r"cmds=(\d+)"),
-            "infuse_cmds": grab(r"infuse_cmds=(\d+)"),
-            "kvo_cmds": grab(r"kvo_cmds=(\d+)"),
-            "gen": grab(r"gen=(\d+)"),
-            "active_gen": grab(r"active_gen=(\d+)"),
-        }
 
     def fetch_pump_history(pump_pid: int) -> tuple[int, list[tuple[int, str]], str]:
         rc_log, raw_log = run_ssh(
@@ -491,8 +599,8 @@ def main() -> int:
     finally:
         run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=0 > /dev/med/pump; echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
 
-    # Step 6g: Auto-Resume Verify-GET Failure + Recurring Hypoxia Test (G3g HIGH #2)
-    print("\n=== 6g. Auto-Resume Verify-GET EIO + Recurring Hypoxia Test (must never miss KVO on recurrence) ===")
+    # Step 6g: Auto-Resume Fault-Arm + Recurring Hypoxia Observation (G3g HIGH #2 / G3i HIGH #2)
+    print("\n=== 6g. Auto-Resume Fault-Arm + Recurring Hypoxia Observation (KVO at read point, then clean auto-resume) ===")
     try:
         run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
         s_ar0 = None
@@ -508,7 +616,7 @@ def main() -> int:
         # Clear hypoxia directly on /dev/med/vitals (auto-resume path, not operator reset)
         run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=0 > /dev/med/vitals")
         time.sleep(0.45)
-        # Re-inject hypoxia immediately to verify reconciliation still forces KVO_SAFE
+        # Re-inject hypoxia to verify regular cycle reads hypoxic sample and targets KVO_SAFE
         run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
         time.sleep(1.2)
         s_ar1 = fetch_state(args.http_port)
@@ -528,71 +636,13 @@ def main() -> int:
             check(s_ar0 is not None and s_ar0["pump"]["mode"] == 1 and rc_ar_arm == 0,
                   "Entered hypoxia KVO_SAFE and armed FAIL_GET_AFTER_INFUSE=1 for auto-resume")
             check(s_ar1["pump"]["mode"] == 1 and par1["mode"] == "KVO_SAFE" and abs(s_ar1["pump"]["actual_ml_hr"] - 1.0) < 0.05,
-                  f"Recurring hypoxia after auto-resume verify-GET EIO enforced KVO_SAFE 1.0 mL/h (mode={par1['mode']})")
+                  f"Observed KVO_SAFE 1.0 mL/h after re-injecting hypoxia (mode={par1['mode']}, rate={par1['actual']:.2f})")
             check(s_ar2 is not None and s_ar2["pump"]["mode"] == 0 and abs(s_ar2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
-                  "Subsequent clean hypoxia clear auto-resumed INFUSING 10.0 mL/h")
+                  f"Subsequent clean hypoxia clear auto-resumed INFUSING 10.0 mL/h (rate={s_ar2['pump']['actual_ml_hr'] if s_ar2 else -1:.2f})")
     finally:
         run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=0 > /dev/med/pump; echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
 
-    # Step 6h: Frozen Sensor (seq stall) & Hung Sensor (SIGSTOP) Fail-Safe Test (G3g HIGH #3)
-    print("\n=== 6h. Frozen-Seq & Hung-Sensor (SIGSTOP) Watchdog Fail-Safe Test ===")
-    vitals_stopped = False
-    try:
-        # Part A: Responsive sensor with frozen seq -> STALE_KVO
-        rc_fz, _ = run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=1 > /dev/med/vitals")
-        s_fz = fetch_state(args.http_port)
-        for _ in range(30):
-            st = fetch_state(args.http_port)
-            s_fz = st
-            if st["vitals_online"] == 0 and st["pump"]["mode"] == 1:
-                break
-            time.sleep(0.5)
-        _, bb_fz = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/blackbox | tail -n 8")
-        print(f"  Frozen-seq state: vitals_online={s_fz['vitals_online']} mode={s_fz['pump']['mode']} rate={s_fz['pump']['actual_ml_hr']}")
-        run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=0 > /dev/med/vitals")
-        s_unfz = None
-        for _ in range(30):
-            st = fetch_state(args.http_port)
-            if st["vitals_online"] == 1 and st["pump"]["mode"] == 0:
-                s_unfz = st
-                break
-            time.sleep(0.3)
-
-        # Part B: Alive but hung vitals_rm (SIGSTOP) -> bounded TimerTimeout -> KVO_SAFE
-        rc_stp, _ = run_ssh(args.ssh_port, args.user, args.key, "slay -s STOP vitals_rm")
-        vitals_stopped = True
-        s_hung = fetch_state(args.http_port)
-        for _ in range(30):
-            st = fetch_state(args.http_port)
-            s_hung = st
-            if st["vitals_online"] == 0 and st["pump"]["mode"] == 1:
-                break
-            time.sleep(0.5)
-        print(f"  SIGSTOP-hung vitals state: vitals_online={s_hung['vitals_online']} mode={s_hung['pump']['mode']} rate={s_hung['pump']['actual_ml_hr']}")
-        run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
-        vitals_stopped = False
-        s_cont = None
-        for _ in range(30):
-            st = fetch_state(args.http_port)
-            if st["vitals_online"] == 1 and st["pump"]["mode"] == 0:
-                s_cont = st
-                break
-            time.sleep(0.3)
-
-        if args.verify:
-            check(rc_fz == 0 and s_fz["vitals_online"] == 0 and s_fz["pump"]["mode"] == 1 and abs(s_fz["pump"]["actual_ml_hr"] - 1.0) < 0.05,
-                  f"Frozen vitals seq triggered KVO_SAFE 1.0 mL/h and vitals_online=0 (online={s_fz['vitals_online']}, mode={s_fz['pump']['mode']})")
-            check("STALE_KVO" in bb_fz, "Blackbox logged STALE_KVO on frozen vitals seq")
-            check(s_unfz is not None and s_unfz["pump"]["mode"] == 0,
-                  "Unfreezing vitals seq restored vitals_online=1 and INFUSING 10.0 mL/h")
-            check(rc_stp in (0, 1) and s_hung["vitals_online"] == 0 and s_hung["pump"]["mode"] == 1 and abs(s_hung["pump"]["actual_ml_hr"] - 1.0) < 0.05,
-                  f"Hung vitals_rm (SIGSTOP) timed out cleanly into KVO_SAFE 1.0 mL/h (slay_rc={rc_stp}, online={s_hung['vitals_online']}, mode={s_hung['pump']['mode']})")
-            check(s_cont is not None and s_cont["pump"]["mode"] == 0,
-                  "SIGCONT on vitals_rm restored vitals_online=1 and INFUSING 10.0 mL/h")
-    finally:
-        if vitals_stopped:
-            run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
-        run_ssh(args.ssh_port, args.user, args.key, "echo 'FREEZE_SEQ=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+    run_step_6h()
 
     # Step 6i: Restart Safety Tests (med_safetyd restart + pump_rm restart while KVO latched — G3g HIGH #4)
     print("\n=== 6i. Restart Safety Tests (med_safetyd & pump_rm restarts preserve KVO latch and generation sync) ===")
@@ -639,7 +689,7 @@ def main() -> int:
         psr2 = parse_pump_info(pump_sr_ok)
         print(f"  Part A follow-up reset: HTTP {code_sr_ok} pump={pump_sr_ok}")
 
-        # Part B: Re-latch reset_hold_kvo=1, then solo restart pump_rm via SIGSEGV
+        # Part B: Re-latch reset_hold_kvo=1, then trigger pump_rm failure via SIGSEGV under SLM (<SLM:depend>pump_rm</SLM:depend>)
         run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
         for _ in range(30):
             st = fetch_state(args.http_port)
