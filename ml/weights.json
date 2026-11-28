@@ -2,7 +2,7 @@
   "schema": "medvault_mlp_v1",
   "provenance": "Locally trained on synthetic_vitals_windows.csv (zero real patient data)",
   "dataset_file": "ml/synthetic_vitals_windows.csv",
-  "dataset_sha256": "f6603b065231d5a380247d8e7faf10670efb9336597ed52697cf3e64bddd5203",
+  "dataset_sha256": "7caf5ace8d20247c61e5f5ca8084be61e9ccdff8d5c4676e86862d10f09c56d6",
   "seed": 20261128,
   "epochs": 350,
   "architecture": {

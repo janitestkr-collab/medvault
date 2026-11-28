@@ -20,6 +20,8 @@ In this codelab, you will build and run **MedVault**, an educational multi-proce
 
 > aside positive
 > **Disclaimer**: MedVault is an educational multi-process architecture demonstration. It is not a medical device and must not be used for clinical diagnosis or treatment.
+>
+> **Version Scope**: This codelab targets the baseline MedVault release (`main` commit `576a6a9`, rule-based `med_advisor`). The `ai-advisory` branch extends `med_advisor` with a locally trained pure-C `8->8->3` MLP and adds the `test_ai_boundary` verification tool (see the root `README.md` for those additions).
 
 > aside positive
 > **How this codelab was made**: The author provided account setup, license/install approvals, and direction on a Windows 10 PC, while AI agents (Anthropic Claude and Google Gemini) drafted the design, code, and tutorial text and ran the build, QEMU boot, deployment, and target-side QNX OS 8.0.0 commands. Adapt the example host paths (`D:\qnx800`, `D:\qnx-work\...`) and replace the placeholder clone URL with the published repository URL once public.

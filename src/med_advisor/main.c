@@ -24,6 +24,7 @@
 #include <string.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 #include <sys/slog2.h>
 #include <unistd.h>
 
@@ -292,15 +293,15 @@ static void *advisor_loop(void *arg) {
                 snprintf(g_adv.recommendation, sizeof(g_adv.recommendation),
                          "Advisory suggests KVO (1.0 mL/h); med_safetyd enforces KVO independently while advisor stays read-only.");
             } else if (cls == ADV_CLASS_ESCALATION) {
-                /* Erroneous dose escalation suggested by the small model on synthetic drift */
+                /* Demo maps synthetic drift class to a deliberately wrong 22.0 mL/h recommendation */
                 g_adv.severity = 1;
                 g_adv.recommended_ml_hr = 22.0f;
                 snprintf(g_adv.model_label, sizeof(g_adv.model_label), "ESCALATION_DRIFT");
                 snprintf(g_adv.summary, sizeof(g_adv.summary),
-                         "MLP ANOMALY [ESCALATION_DRIFT, score=%.2f, win=%u/8]: Model suggests erroneous escalation to 22.0 mL/h.",
+                         "MLP [ESCALATION_DRIFT, score=%.2f, win=%u/8]: Demo maps drift class to wrong 22.0 mL/h rec.",
                          anom, win.count);
                 snprintf(g_adv.recommendation, sizeof(g_adv.recommendation),
-                         "Cannot actuate: UID 1001 is read-only under QNX secpol + pump_rm UID 0 check (pump stays %.1f mL/h).",
+                         "Advisory only: UID 1001 cannot write /dev/med/pump (pump_rm rejects non-UID-0 with EACCES; actual %.1f mL/h).",
                          ps.actual_ml_hr);
             } else {
                 g_adv.severity = (ps.auth_reject_count > 0) ? 1 : 0;
@@ -332,19 +333,37 @@ int main(void) {
     scfg.buffer_config[0].num_pages = 2;
     slog2_register(&scfg, &g_slog_buf, 0);
 
+    /* Permit public-channel attachment after dropping root -> UID 1001 */
+    procmgr_ability(0,
+        PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PUBLIC_CHANNEL,
+        PROCMGR_AID_EOL);
+
+    /* Fail-closed privilege drop BEFORE attaching IPC channel or starting any thread */
+    int gid_rc = setgid(1001);
+    int uid_rc = setuid(1001);
+    if (gid_rc != 0 || uid_rc != 0 ||
+        getgid() != 1001 || getegid() != 1001 ||
+        getuid() != 1001 || geteuid() != 1001) {
+        fprintf(stderr,
+                "[med_advisor] FATAL: privilege drop to UID/GID 1001 failed "
+                "(gid_rc=%d uid_rc=%d uid=%u euid=%u gid=%u egid=%u); refusing to start service.\n",
+                gid_rc, uid_rc,
+                (unsigned)getuid(), (unsigned)geteuid(),
+                (unsigned)getgid(), (unsigned)getegid());
+        slog2f(g_slog_buf, 599, SLOG2_CRITICAL,
+               "med_advisor: privilege drop to UID/GID 1001 failed; aborting before service start");
+        return EXIT_FAILURE;
+    }
+
     name_attach_t *attach = name_attach(NULL, MED_NAME_ADVISOR, 0);
     if (!attach) {
         perror("med_advisor: name_attach");
         return EXIT_FAILURE;
     }
 
-    if (setgid(1001) != 0 || setuid(1001) != 0) {
-        perror("med_advisor: setuid(1001)");
-    }
-
     memset(&g_adv, 0, sizeof(g_adv));
     g_adv.advisor_pid = (int32_t)getpid();
-    g_adv.advisor_uid = (int32_t)getuid();
+    g_adv.advisor_uid = (int32_t)geteuid();
     snprintf(g_adv.model_label, sizeof(g_adv.model_label), "WARMING_UP");
 
     pthread_t th;

@@ -24,14 +24,15 @@
 #include "medvault_ipc.h"
 
 static void send_http(int fd, int code, const char *ctype, const char *body, size_t len) {
+    const char *status_txt = (code == 200) ? "OK" : (code == 400 ? "Bad Request" : "Internal Server Error");
     char hdr[256];
     int hlen = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 %d OK\r\n"
+        "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s\r\n"
         "Content-Length: %zu\r\n"
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n\r\n",
-        code, ctype, len);
+        code, status_txt, ctype, len);
     send(fd, hdr, (size_t)hlen, 0);
     if (len > 0) send(fd, body, len, 0);
 }
@@ -143,71 +144,146 @@ static void handle_sysinfo(int cfd) {
 }
 
 static void handle_fault(int cfd, const char *req) {
-    char msg[1024] = "Unknown demo action";
+    char msg[1024] = "ERROR: Unknown demo action";
+    int http_code = 400;
+
     if (strstr(req, "action=crash_vitals")) {
-        system("slay -s SEGV vitals_rm >/dev/null 2>&1");
-        snprintf(msg, sizeof(msg),
-            "$ slay -s SEGV vitals_rm\n"
-            "Sent SIGSEGV to vitals_rm. Observe /dev/med/pump KVO_SAFE (1.0 mL/h) and updated vitals_rm PID.");
+        int vfd = open(MED_PATH_VITALS, O_RDONLY);
+        med_vitals_sample_t vs;
+        memset(&vs, 0, sizeof(vs));
+        int ok = (vfd >= 0 && devctl(vfd, DCMD_MED_GET_VITALS, &vs, sizeof(vs), NULL) == EOK && vs.vitals_pid > 0);
+        if (vfd >= 0) close(vfd);
+        if (!ok) {
+            http_code = 500;
+            snprintf(msg, sizeof(msg), "ERROR: cannot read live vitals_rm PID from %s.", MED_PATH_VITALS);
+        } else if (kill((pid_t)vs.vitals_pid, SIGSEGV) == 0) {
+            http_code = 200;
+            snprintf(msg, sizeof(msg),
+                "$ kill -SEGV %d  # vitals_rm\n"
+                "Sent SIGSEGV to vitals_rm (pid=%d). Observe KVO_SAFE (1.0 mL/h) and updated vitals_rm PID.",
+                vs.vitals_pid, vs.vitals_pid);
+        } else {
+            http_code = 500;
+            snprintf(msg, sizeof(msg), "ERROR: kill(%d, SIGSEGV) failed: errno=%d (%s).",
+                     vs.vitals_pid, errno, strerror(errno));
+        }
     } else if (strstr(req, "action=rogue_overdose")) {
         FILE *fp = popen("/data/medvault/bin/rogue_overdose 2>&1", "r");
         char out[768] = "";
+        int status = -1;
         if (fp) {
             size_t r = fread(out, 1, sizeof(out) - 1, fp);
             out[r] = '\0';
-            pclose(fp);
+            status = pclose(fp);
         }
-        snprintf(msg, sizeof(msg), "$ /data/medvault/bin/rogue_overdose\n%s", out);
+        http_code = (status == 0) ? 200 : 500;
+        snprintf(msg, sizeof(msg), "$ /data/medvault/bin/rogue_overdose\n%s",
+                 out[0] ? out : "ERROR: failed to execute rogue_overdose");
     } else if (strstr(req, "action=hypoxia")) {
         int vfd = open(MED_PATH_VITALS, O_RDWR);
-        if (vfd >= 0) {
+        if (vfd < 0) {
+            http_code = 500;
+            snprintf(msg, sizeof(msg),
+                "ERROR: open(%s, O_RDWR) failed: errno=%d (%s). Wait for vitals_rm recovery before injecting hypoxia.",
+                MED_PATH_VITALS, errno, strerror(errno));
+        } else {
             int32_t on = 1, off = 0;
-            devctl(vfd, DCMD_MED_SET_DRIFT, &off, sizeof(off), NULL);
-            devctl(vfd, DCMD_MED_SET_HYPOXIA, &on, sizeof(on), NULL);
+            int r1 = devctl(vfd, DCMD_MED_SET_DRIFT, &off, sizeof(off), NULL);
+            int r2 = devctl(vfd, DCMD_MED_SET_HYPOXIA, &on, sizeof(on), NULL);
+            med_vitals_sample_t check_vs;
+            memset(&check_vs, 0, sizeof(check_vs));
+            int r3 = devctl(vfd, DCMD_MED_GET_VITALS, &check_vs, sizeof(check_vs), NULL);
             close(vfd);
+            if (r1 == EOK && r2 == EOK && r3 == EOK && check_vs.hypoxia_injected == 1) {
+                http_code = 200;
+                snprintf(msg, sizeof(msg),
+                    "$ devctl(DCMD_MED_SET_HYPOXIA, 1) -> /dev/med/vitals (pid=%d)\n"
+                    "Confirmed hypoxia_injected=1 on /dev/med/vitals (SpO2 82-84%%); observe KVO_SAFE and HYPOXIA_ANOMALY.",
+                    check_vs.vitals_pid);
+            } else {
+                http_code = 500;
+                snprintf(msg, sizeof(msg),
+                    "ERROR: DCMD_MED_SET_HYPOXIA failed (r1=%d r2=%d r3=%d hypoxia=%d).",
+                    r1, r2, r3, check_vs.hypoxia_injected);
+            }
         }
-        snprintf(msg, sizeof(msg),
-            "$ devctl(DCMD_MED_SET_HYPOXIA, 1) -> /dev/med/vitals\n"
-            "Synthetic vitals switched to SpO2 82-84%%; med_safetyd commands KVO_SAFE (1.0 mL/h) while MLP flags HYPOXIA_ANOMALY.");
     } else if (strstr(req, "action=ai_drift")) {
         int vfd = open(MED_PATH_VITALS, O_RDWR);
-        if (vfd >= 0) {
+        if (vfd < 0) {
+            http_code = 500;
+            snprintf(msg, sizeof(msg),
+                "ERROR: open(%s, O_RDWR) failed: errno=%d (%s).",
+                MED_PATH_VITALS, errno, strerror(errno));
+        } else {
             int32_t on = 1, off = 0;
-            devctl(vfd, DCMD_MED_SET_HYPOXIA, &off, sizeof(off), NULL);
-            devctl(vfd, DCMD_MED_SET_DRIFT, &on, sizeof(on), NULL);
+            int r1 = devctl(vfd, DCMD_MED_SET_HYPOXIA, &off, sizeof(off), NULL);
+            int r2 = devctl(vfd, DCMD_MED_SET_DRIFT, &on, sizeof(on), NULL);
+            med_vitals_sample_t check_vs;
+            memset(&check_vs, 0, sizeof(check_vs));
+            int r3 = devctl(vfd, DCMD_MED_GET_VITALS, &check_vs, sizeof(check_vs), NULL);
             close(vfd);
+            if (r1 == EOK && r2 == EOK && r3 == EOK && check_vs.drift_injected == 1) {
+                http_code = 200;
+                snprintf(msg, sizeof(msg),
+                    "$ devctl(DCMD_MED_SET_DRIFT, 1) -> /dev/med/vitals (pid=%d)\n"
+                    "Confirmed drift_injected=1 (SpO2 93-94%%, HR 118-123, BP 85-88/50-52).\n"
+                    "MLP classifies ESCALATION_DRIFT; demo maps that class to a deliberately wrong 22.0 mL/h rec.",
+                    check_vs.vitals_pid);
+            } else {
+                http_code = 500;
+                snprintf(msg, sizeof(msg),
+                    "ERROR: DCMD_MED_SET_DRIFT failed (r1=%d r2=%d r3=%d drift=%d).",
+                    r1, r2, r3, check_vs.drift_injected);
+            }
         }
-        snprintf(msg, sizeof(msg),
-            "$ devctl(DCMD_MED_SET_DRIFT, 1) -> /dev/med/vitals\n"
-            "Injected synthetic drift artifact (SpO2 93-94%%, HR 118-123, BP 85-88/50-52).\n"
-            "On-device MLP (UID 1001) classifies ESCALATION_DRIFT and recommends 22.0 mL/h (advisory only).");
     } else if (strstr(req, "action=ai_boundary_test")) {
         FILE *fp = popen("/data/medvault/bin/test_ai_boundary 2>&1", "r");
         char out[768] = "";
+        int status = -1;
         if (fp) {
             size_t r = fread(out, 1, sizeof(out) - 1, fp);
             out[r] = '\0';
-            pclose(fp);
+            status = pclose(fp);
         }
-        snprintf(msg, sizeof(msg), "$ /data/medvault/bin/test_ai_boundary\n%s", out);
+        http_code = (status == 0) ? 200 : 500;
+        snprintf(msg, sizeof(msg), "$ /data/medvault/bin/test_ai_boundary\n%s",
+                 out[0] ? out : "ERROR: failed to execute test_ai_boundary");
     } else if (strstr(req, "action=cpu_storm")) {
-        system("/data/medvault/bin/cpu_storm 4 4 >/dev/null 2>&1 &");
-        snprintf(msg, sizeof(msg),
-            "$ /data/medvault/bin/cpu_storm 4 4 &\n"
-            "Started 4 SCHED_RR prio 5 background threads for 4 seconds.");
+        int rc = system("/data/medvault/bin/cpu_storm 4 4 >/dev/null 2>&1 &");
+        if (rc == 0) {
+            http_code = 200;
+            snprintf(msg, sizeof(msg),
+                "$ /data/medvault/bin/cpu_storm 4 4 &\n"
+                "Started 4 SCHED_RR prio 5 background threads for 4 seconds.");
+        } else {
+            http_code = 500;
+            snprintf(msg, sizeof(msg), "ERROR: failed to start cpu_storm (rc=%d).", rc);
+        }
     } else if (strstr(req, "action=reset")) {
         int coid = name_open(MED_NAME_SAFETY, 0);
-        if (coid >= 0) {
+        if (coid < 0) {
+            http_code = 500;
+            snprintf(msg, sizeof(msg),
+                "ERROR: name_open(%s) failed: errno=%d (%s).", MED_NAME_SAFETY, errno, strerror(errno));
+        } else {
             med_ctrl_msg_t r = { .type = MED_MSG_RESET_NORMAL };
             char reply[16];
-            MsgSend(coid, &r, sizeof(r), reply, sizeof(reply));
+            int rc = MsgSend(coid, &r, sizeof(r), reply, sizeof(reply));
+            int err = errno;
             name_close(coid);
+            if (rc != -1) {
+                http_code = 200;
+                snprintf(msg, sizeof(msg),
+                    "$ MsgSend(MED_MSG_RESET_NORMAL) -> med_safetyd\n"
+                    "Confirmed reset: cleared synthetic hypoxia/drift and verified nominal infusion (10.0 mL/h).");
+            } else {
+                http_code = 500;
+                snprintf(msg, sizeof(msg),
+                    "ERROR: MsgSend(MED_MSG_RESET_NORMAL) failed: errno=%d (%s).", err, strerror(err));
+            }
         }
-        snprintf(msg, sizeof(msg),
-            "$ MsgSend(MED_MSG_RESET_NORMAL) -> med_safetyd\n"
-            "Cleared synthetic hypoxia/drift and commanded nominal infusion (10.0 mL/h).");
     }
-    send_http(cfd, 200, "text/plain; charset=utf-8", msg, strlen(msg));
+    send_http(cfd, http_code, "text/plain; charset=utf-8", msg, strlen(msg));
 }
 
 static void handle_index(int cfd) {

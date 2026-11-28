@@ -214,9 +214,9 @@
         </div>
       </div>
       <div class="boundary-bar">
-        <strong>OS-ENFORCED BOUNDARY (/dev/med/pump):</strong><br>
-        • Read telemetry (<code>O_RDONLY</code>): ALLOWED<br>
-        • Direct write (<code>O_RDWR</code>) or <code>DCMD_MED_SET_PUMP</code>: <strong>REJECTED (EACCES)</strong><br>
+        <strong>BOUNDARY CONFIG &amp; OBSERVED REJECTION (/dev/med/pump):</strong><br>
+        • Mount ACL (<code>secpol_resmgr_attach</code>): read-only for non-owners (<code>u::rw g::r o::r</code>)<br>
+        • UID 1001 direct write test: <code>pump_rm</code> rejects <code>O_RDWR</code> &amp; <code>DCMD_MED_SET_PUMP</code> (<strong>EACCES</strong>)<br>
         • Live EACCES denials recorded by pump_rm: <strong id="arch-deny-live">0</strong>
       </div>
     </div>
@@ -229,7 +229,7 @@
     </div>
     <div class="why-card">
       <strong>2. Why OS-Enforced AI Privilege Separation?</strong>
-      Even if the on-device MLP outputs an erroneous escalation (22.0 mL/h — below the 25.0 mL/h clamp), QNX <code>secpol</code> mount ACLs and <code>ConnectClientInfoExt()</code> UID 0 checks reject writes from UID 1001 with <code>EACCES</code>.
+      The MLP classifies synthetic drift; the demo maps that class to a deliberately wrong 22.0 mL/h recommendation (below the 25.0 mL/h cap). <code>/dev/med/pump</code> has a read-only ACL for non-owners, and in the UID 1001 test <code>pump_rm</code> rejects both direct write attempts with <code>EACCES</code>.
     </div>
     <div class="why-card">
       <strong>3. Why Priority Separation &amp; Native IPC?</strong>
@@ -415,26 +415,37 @@ async function pollSysinfo() {
 
 async function inject(action) {
   window.__actionDone = false;
+  window.__lastActionOk = false;
   actionBusy = true;
   const out = document.getElementById('fault-out');
   const sOut = document.getElementById('shell-action-out');
+  out.style.color = 'var(--amber)';
+  sOut.style.color = 'var(--amber)';
   out.textContent = 'Running ' + action + ' on QNX OS 8.0 target...';
   sOut.textContent = out.textContent;
   try {
     let txt = '';
+    let ok = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const r = await fetch('/api/fault?action=' + encodeURIComponent(action), { method: 'POST' });
         txt = await r.text();
+        ok = r.ok;
         break;
       } catch (err) {
         if (attempt === 2) throw err;
         await new Promise(res => setTimeout(res, 400));
       }
     }
+    window.__lastActionOk = ok;
+    out.style.color = ok ? 'var(--green)' : 'var(--red)';
+    sOut.style.color = ok ? 'var(--green)' : 'var(--red)';
     out.textContent = txt;
     sOut.textContent = txt;
   } catch (e) {
+    window.__lastActionOk = false;
+    out.style.color = 'var(--red)';
+    sOut.style.color = 'var(--red)';
     out.textContent = 'Error: ' + e;
     sOut.textContent = out.textContent;
   } finally {

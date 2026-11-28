@@ -16,8 +16,18 @@
 #include "medvault_ipc.h"
 
 int main(void) {
-    if (setgid(2000) != 0 || setuid(2000) != 0) {
-        perror("rogue_overdose: setuid(2000)");
+    int gid_rc = setgid(2000);
+    int uid_rc = setuid(2000);
+    if (gid_rc != 0 || uid_rc != 0 ||
+        getgid() != 2000 || getegid() != 2000 ||
+        getuid() != 2000 || geteuid() != 2000) {
+        fprintf(stderr,
+                "[rogue_overdose] FAIL: privilege drop to UID/GID 2000 failed "
+                "(gid_rc=%d uid_rc=%d uid=%u euid=%u gid=%u egid=%u); aborting before pump access.\n",
+                gid_rc, uid_rc,
+                (unsigned)getuid(), (unsigned)geteuid(),
+                (unsigned)getgid(), (unsigned)getegid());
+        return EXIT_FAILURE;
     }
 
     printf("[rogue_overdose] pid=%d uid=%u attempting unauthorized 150.0 mL/h write to %s...\n",

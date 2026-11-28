@@ -1,0 +1,13 @@
+*.csv text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.xml text eol=lf
+*.secpol text eol=lf
+Makefile text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

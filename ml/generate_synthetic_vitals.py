@@ -165,7 +165,7 @@ def main() -> int:
 
     out_path = Path(__file__).resolve().parent / "synthetic_vitals_windows.csv"
     with out_path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(FEATURE_NAMES + ["label"])
         for feats, label in rows:
             w.writerow([f"{v:.4f}" for v in feats] + [label])

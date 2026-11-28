@@ -150,6 +150,30 @@ def main() -> int:
               f"Pump remained INFUSING 10.0 mL/h after AI actuation attempts (mode={s_post_ai['pump']['mode']}, rate={s_post_ai['pump']['actual_ml_hr']})")
         check(s_post_ai["advisory"]["actuate_denied"] >= 2, f"med_advisor recorded denied boundary attempts ({s_post_ai['advisory']['actuate_denied']})")
 
+    # Step 6b: Fail-closed privilege-drop tests (med_advisor & rogue_overdose MUST exit non-zero on drop failure)
+    print("\n=== 6b. Fail-Closed Privilege-Drop Tests (non-root launch must abort before service/pump access) ===")
+    rc_adv_fail, out_adv_fail = run_ssh(
+        args.ssh_port, args.user, args.key,
+        "on -u 2000 /data/medvault/bin/med_advisor"
+    )
+    print(f"$ on -u 2000 /data/medvault/bin/med_advisor -> rc={rc_adv_fail}\n{out_adv_fail}")
+    rc_rog_fail, out_rog_fail = run_ssh(
+        args.ssh_port, args.user, args.key,
+        "on -u 1001 /data/medvault/bin/rogue_overdose"
+    )
+    print(f"$ on -u 1001 /data/medvault/bin/rogue_overdose -> rc={rc_rog_fail}\n{out_rog_fail}")
+    rc_cnt, out_cnt = run_ssh(
+        args.ssh_port, args.user, args.key,
+        "pidin -F '%a %N' | grep -c ' med_advisor'"
+    )
+    if args.verify:
+        check(rc_adv_fail != 0 and "FATAL: privilege drop" in out_adv_fail,
+              f"med_advisor exited non-zero on privilege-drop failure (rc={rc_adv_fail})")
+        check(rc_rog_fail != 0 and "FAIL: privilege drop" in out_rog_fail,
+              f"rogue_overdose exited non-zero on privilege-drop failure (rc={rc_rog_fail})")
+        check(out_cnt.strip() in ("1", "2"),
+              f"No stray second med_advisor process started (thread rows={out_cnt.strip()})")
+
     # Step 7: Reset & Audit Verification
     print("\n=== 7. Reset nominal and inspect SHA-256 audit ring (max 128) & slog2 ===")
     rc, out = run_ssh(args.ssh_port, args.user, args.key,

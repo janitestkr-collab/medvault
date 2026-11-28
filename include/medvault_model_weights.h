@@ -2,7 +2,7 @@
  * Fixed On-Device MLP Weights for MedVault med_advisor (UID 1001, Read-Only)
  *
  * Generated locally by ml/train_mlp.py from ml/synthetic_vitals_windows.csv.
- * Dataset SHA-256: f6603b065231d5a380247d8e7faf10670efb9336597ed52697cf3e64bddd5203
+ * Dataset SHA-256: 7caf5ace8d20247c61e5f5ca8084be61e9ccdff8d5c4676e86862d10f09c56d6
  * Architecture: 8 -> 8 (ReLU) -> 3 (Softmax), 99 parameters.
  * Provenance: 100% synthetic mathematical waveforms (zero real patient data).
  * Educational demonstration only; not a certified clinical model.

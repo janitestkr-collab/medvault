@@ -231,7 +231,7 @@ def main() -> int:
 
     weights_json_path = ml_dir / "weights.json"
     weights_json_path.write_text(
-        json.dumps(weights_obj, indent=2) + "\n", encoding="utf-8"
+        json.dumps(weights_obj, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
 
     header_path = repo_root / "include" / "medvault_model_weights.h"
@@ -268,7 +268,7 @@ def main() -> int:
         "#endif /* MEDVAULT_MODEL_WEIGHTS_H */",
         "",
     ])
-    header_path.write_text(header_text, encoding="utf-8")
+    header_path.write_text(header_text, encoding="utf-8", newline="\n")
 
     print(f"Exported fixed weights -> {weights_json_path.name} and include/medvault_model_weights.h")
     return 0

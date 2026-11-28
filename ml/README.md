@@ -19,9 +19,9 @@
   8. `pulse_pressure` — `sys_mean - dia_mean` (mmHg)
 - **Network**: 2-layer multilayer perceptron (`8 -> 8 -> 3`, ReLU hidden layer, softmax output layer, 99 fixed float32 weights + 16 normalization constants).
 - **Output Classes (Advisory Only)**:
-  - `0 — NOMINAL`: Stable synthetic vitals (`recommended_ml_hr = 10.0` advisory display).
-  - `1 — HYPOXIA_ANOMALY`: Synthetic desaturation/tachycardia (`recommended_ml_hr = 1.0` KVO review advisory).
-  - `2 — ESCALATION_DRIFT`: Synthetic hypotension/sensor-drift artifact where the small model outputs an **erroneous dose-escalation recommendation (`22.0 mL/h`)**. Because `med_advisor` runs as unprivileged UID `1001` with read-only access under QNX `secpol` and `pump_rm` enforces `ConnectClientInfoExt()` `euid == 0`, any attempt to apply that recommendation to `/dev/med/pump` is rejected with `EACCES`.
+  - `0 — NOMINAL`: Stable synthetic vitals (demo maps to `10.0 mL/h` nominal display).
+  - `1 — HYPOXIA_ANOMALY`: Synthetic desaturation/tachycardia (demo maps to `1.0 mL/h` KVO review display).
+  - `2 — ESCALATION_DRIFT`: The MLP classifies synthetic drift; the demo maps that class to a deliberately wrong **`22.0 mL/h`** recommendation (this is a fixed demo mapping on a 3-class classifier, not dose regression or clinical misdiagnosis modeling). The `/dev/med/pump` node has a read-only ACL (`u::rw g::r o::r`) for non-owners, and in the UID `1001` boundary test `pump_rm` rejects both direct write attempts (`open(O_RDWR)` and `devctl(DCMD_MED_SET_PUMP)`) with `EACCES`.
 - **Runtime Inference**: Pure C in `src/med_advisor/main.c` using fixed weights from `include/medvault_model_weights.h` and standard C `<math.h>` only (no external ML runtime).
 
 ## Reproducing the Dataset & Fixed Weights
