@@ -68,6 +68,7 @@ static void handle_state(int cfd) {
         "{"
         "\"safety_pid\":%d,"
         "\"blackbox_pid\":%d,"
+        "\"vitals_online\":%u,"
         "\"vitals_restarts_seen\":%u,"
         "\"audit_entries_count\":%u,"
         "\"audit_chain_valid\":%u,"
@@ -85,7 +86,7 @@ static void handle_state(int cfd) {
         "\"actuate_attempts\":%u,\"actuate_denied\":%u,\"last_actuate_errno\":%d,"
         "\"model_label\":\"%s\",\"summary\":\"%s\",\"recommendation\":\"%s\"}"
         "}",
-        s.safety_pid, s.blackbox_pid, s.vitals_restarts_seen,
+        s.safety_pid, s.blackbox_pid, s.vitals_online, s.vitals_restarts_seen,
         s.audit_entries_count, s.audit_chain_valid, s.secpol_active,
         (unsigned long long)s.vitals.seq, s.vitals.heart_rate_bpm, s.vitals.spo2_pct,
         s.vitals.systolic_mmhg, s.vitals.diastolic_mmhg, s.vitals.ecg_mv_x100,
@@ -121,7 +122,7 @@ static void handle_blackbox(int cfd) {
 
 static void handle_sysinfo(int cfd) {
     FILE *fp = popen(
-        "echo '$ uname -a'; uname -a; "
+        "echo '$ date -u && uname -a'; date -u; uname -a; "
         "echo '$ ls -la /dev/med /dev/name/local'; ls -la /dev/med /dev/name/local; "
         "echo '$ ls -la /proc/boot/secpol.bin'; ls -la /proc/boot/secpol.bin 2>/dev/null; "
         "echo '$ getfacl /dev/med/pump'; getfacl /dev/med/pump 2>/dev/null | grep -v '^#'; "

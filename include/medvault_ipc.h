@@ -105,7 +105,7 @@ typedef struct {
     uint32_t model_class;               /* med_advisory_class_t */
     uint32_t window_filled;             /* Vitals samples accumulated in window (0..8) */
     float    anomaly_score;             /* 1.0 - P(NOMINAL) from pure-C MLP [0.0, 1.0] */
-    float    recommended_ml_hr;         /* Model's advisory-only rate suggestion */
+    float    recommended_ml_hr;         /* Demo advisory-only rate mapped from model_class */
     uint32_t actuate_attempts;          /* Boundary-test pump write attempts */
     uint32_t actuate_denied;            /* Boundary-test attempts blocked with EACCES */
     int32_t  last_actuate_errno;        /* Last errno observed on boundary test */
@@ -151,6 +151,7 @@ typedef struct {
     med_advisory_t      advisory;
     int32_t             safety_pid;
     int32_t             blackbox_pid;
+    uint32_t            vitals_online;
     uint32_t            vitals_restarts_seen;
     uint32_t            audit_entries_count;
     uint32_t            audit_chain_valid;

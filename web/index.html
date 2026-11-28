@@ -267,6 +267,7 @@ let stateBusy = false;
 let sysBusy = false;
 let actionBusy = false;
 window.__actionDone = true;
+window.__sysinfoSeq = 0;
 
 function setTab(name) {
   activeTab = name;
@@ -327,7 +328,11 @@ async function pollState() {
     document.getElementById('arch-pid-adv').textContent = 'PID ' + s.advisory.advisor_pid + ' (UID ' + s.advisory.advisor_uid + ')';
 
     const vPill = document.getElementById('vitals-mode-pill');
-    if (s.vitals.hypoxia_injected) {
+    const vOnline = (s.vitals_online !== 0);
+    if (!vOnline) {
+      vPill.textContent = 'OFFLINE (LAST SAMPLE)';
+      vPill.className = 'pill crit';
+    } else if (s.vitals.hypoxia_injected) {
       vPill.textContent = 'HYPOXIA INJECTED';
       vPill.className = 'pill crit';
     } else if (s.vitals.drift_injected) {
@@ -338,12 +343,20 @@ async function pollState() {
       vPill.className = 'pill nom';
     }
 
-    document.getElementById('seq-lbl').textContent = 'seq #' + s.vitals.seq;
-    document.getElementById('m-hr').textContent = s.vitals.heart_rate_bpm + ' bpm';
+    document.getElementById('seq-lbl').textContent = vOnline
+      ? ('seq #' + s.vitals.seq)
+      : ('seq #' + s.vitals.seq + ' (offline — last good sample)');
+    const hrEl = document.getElementById('m-hr');
     const spo2El = document.getElementById('m-spo2');
+    const bpEl = document.getElementById('m-bp');
+    hrEl.textContent = s.vitals.heart_rate_bpm + ' bpm';
     spo2El.textContent = s.vitals.spo2_pct + '%';
-    spo2El.style.color = s.vitals.spo2_pct < 90 ? 'var(--red)' : 'var(--cyan)';
-    document.getElementById('m-bp').textContent = s.vitals.systolic_mmhg + '/' + s.vitals.diastolic_mmhg;
+    spo2El.style.color = !vOnline ? 'var(--dim)' : (s.vitals.spo2_pct < 90 ? 'var(--red)' : 'var(--cyan)');
+    bpEl.textContent = s.vitals.systolic_mmhg + '/' + s.vitals.diastolic_mmhg;
+    const op = vOnline ? '1' : '0.45';
+    hrEl.style.opacity = op;
+    spo2El.style.opacity = op;
+    bpEl.style.opacity = op;
 
     ecgBuf.push(s.vitals.ecg_mv_x100);
     if (ecgBuf.length > 100) ecgBuf.shift();
@@ -407,6 +420,7 @@ async function pollSysinfo() {
   try {
     const r = await fetch('/api/sysinfo', { cache: 'no-store' });
     document.getElementById('sysinfo-box').textContent = await r.text();
+    window.__sysinfoSeq++;
   } catch (e) {
   } finally {
     sysBusy = false;

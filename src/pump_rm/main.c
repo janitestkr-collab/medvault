@@ -80,7 +80,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *handl
             g_pump.auth_reject_count++;
             pthread_mutex_unlock(&g_lock);
             char d[120];
-            snprintf(d, sizeof(d), "Blocked unauthorized open(O_WRONLY) on /dev/med/pump from pid=%d uid=%u", (int)pid, (unsigned)uid);
+            snprintf(d, sizeof(d), "Blocked unauthorized write-open on /dev/med/pump from pid=%d uid=%u", (int)pid, (unsigned)uid);
             slog2f(g_slog_buf, 200, SLOG2_ERROR, "%s", d);
             audit_log("AUTH_DENY", d);
             return EACCES;

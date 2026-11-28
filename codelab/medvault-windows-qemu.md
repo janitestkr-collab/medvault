@@ -24,7 +24,7 @@ In this codelab, you will build and run **MedVault**, an educational multi-proce
 > **Version Scope**: This codelab targets the baseline MedVault release (`main` commit `576a6a9`, rule-based `med_advisor`). The `ai-advisory` branch extends `med_advisor` with a locally trained pure-C `8->8->3` MLP and adds the `test_ai_boundary` verification tool (see the root `README.md` for those additions).
 
 > aside positive
-> **How this codelab was made**: The author provided account setup, license/install approvals, and direction on a Windows 10 PC, while AI agents (Anthropic Claude and Google Gemini) drafted the design, code, and tutorial text and ran the build, QEMU boot, deployment, and target-side QNX OS 8.0.0 commands. Adapt the example host paths (`D:\qnx800`, `D:\qnx-work\...`) and replace the placeholder clone URL with the published repository URL once public.
+> **How this codelab was made**: The author provided account setup, license/install approvals, and direction on a Windows 10 PC, while AI agents (Anthropic Claude and Google Gemini) drafted the design, code, and tutorial text and ran the build, QEMU boot, deployment, and target-side QNX OS 8.0.0 commands. Adapt the example host paths (`D:\qnx800`, `D:\qnx-work\...`) to your machine; clone `https://github.com/janitestkr-collab/medvault.git` and check out commit `576a6a9` to match this baseline tutorial.
 
 ### What you will learn
 - Cross-compiling QNX 8.0 x86_64 binaries natively on Windows using `qnxsdp-env.bat` and `qcc -Vgcc_ntox86_64`.
@@ -104,11 +104,12 @@ Per the official QNX SDP 8.0 documentation ([QNX OS 8.0 Release Notes](https://w
 ## Step 3: Cross-Compile Binaries and Compile the `secpol` Policy
 Duration: 4:00
 
-Clone the repository (replace `<published-repo-url>` with the published GitHub URL) and run the Windows build script:
+Clone the repository, check out the baseline commit `576a6a9` that this tutorial documents, and run the Windows build script:
 
 ```cmd
-git clone <published-repo-url>
+git clone https://github.com/janitestkr-collab/medvault.git
 cd medvault
+git checkout 576a6a9
 scripts\build-win.cmd
 ```
 

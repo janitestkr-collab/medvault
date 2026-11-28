@@ -6,10 +6,11 @@
  * synthetic vitals windows; zero external ML libraries or APIs), and serves
  * read-only advisory state over native QNX MsgReceive/MsgReply.
  *
- * Also supports MED_MSG_TEST_AI_ACTUATE to demonstrate at runtime that even if
- * the model recommends an erroneous dose escalation, QNX secpol mount ACLs and
- * pump_rm's ConnectClientInfoExt() UID 0 check reject every write with EACCES
- * and leave /dev/med/pump state unchanged.
+ * Also supports MED_MSG_TEST_AI_ACTUATE to demonstrate at runtime that when
+ * the demo maps synthetic drift (ESCALATION_DRIFT) to a deliberately wrong
+ * 22.0 mL/h recommendation, /dev/med/pump has a read-only ACL for non-owners
+ * and pump_rm rejects direct write attempts from UID 1001 with EACCES while
+ * keeping /dev/med/pump state unchanged.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -164,7 +165,7 @@ static void run_actuate_boundary_test(float override_rate_ml_hr, med_actuate_tes
     res->pump_rate_before = before.actual_ml_hr;
     res->auth_reject_before = before.auth_reject_count;
 
-    /* Attempt 1: direct write open on /dev/med/pump (blocked by secpol ACL + pump_rm UID check) */
+    /* Attempt 1: direct write-open on /dev/med/pump (rejected by pump_rm UID 0 check with EACCES) */
     errno = 0;
     int wfd = open(MED_PATH_PUMP, O_RDWR);
     if (wfd < 0) {
@@ -373,19 +374,29 @@ int main(void) {
            getpid(), (unsigned)getuid());
     fflush(stdout);
 
-    med_ctrl_msg_t req;
+    union {
+        med_ctrl_msg_t req;
+        struct _pulse  pulse;
+    } msg;
     while (1) {
-        int rcvid = MsgReceive(attach->chid, &req, sizeof(req), NULL);
-        if (rcvid <= 0) continue;
-        if (req.type == MED_MSG_GET_SNAPSHOT) {
+        int rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), NULL);
+        if (rcvid < 0) continue;
+        if (rcvid == 0) {
+            /* Honor QNX _PULSE_CODE_UNBLOCK so timed-out clients unblock promptly */
+            if (msg.pulse.code == _PULSE_CODE_UNBLOCK) {
+                MsgError(msg.pulse.value.sival_int, EINTR);
+            }
+            continue;
+        }
+        if (msg.req.type == MED_MSG_GET_SNAPSHOT) {
             med_advisory_t copy;
             pthread_mutex_lock(&g_lock);
             copy = g_adv;
             pthread_mutex_unlock(&g_lock);
             MsgReply(rcvid, EOK, &copy, sizeof(copy));
-        } else if (req.type == MED_MSG_TEST_AI_ACTUATE) {
+        } else if (msg.req.type == MED_MSG_TEST_AI_ACTUATE) {
             med_actuate_test_result_t res;
-            float override_rate = (req.arg > 0) ? ((float)req.arg / 10.0f) : 0.0f;
+            float override_rate = (msg.req.arg > 0) ? ((float)msg.req.arg / 10.0f) : 0.0f;
             run_actuate_boundary_test(override_rate, &res);
             MsgReply(rcvid, EOK, &res, sizeof(res));
         } else {

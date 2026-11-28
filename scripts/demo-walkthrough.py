@@ -9,11 +9,16 @@ Exercises:
   3. Unprivileged rogue_overdose write guard (UID 2000 -> EACCES)
   4. vitals_rm SIGSEGV -> KVO_SAFE + SLM restart with new PID
   5. 4s low-priority CPU load + synthetic hypoxia (SpO2 82-84%) -> KVO_SAFE
-  6. On-device AI advisory boundary test: synthetic drift triggers MLP erroneous
-     escalation (22.0 mL/h); med_advisor (UID 1001) attempts actuation and is
-     blocked with EACCES by QNX secpol + pump_rm UID 0 check while pump stays
-     unchanged at 10.0 mL/h.
-  7. Reset nominal and verify SHA-256 audit ring + slog2 entries.
+  6. On-device AI advisory boundary test: synthetic drift triggers MLP
+     ESCALATION_DRIFT (demo maps class to 22.0 mL/h); med_advisor (UID 1001)
+     attempts direct actuation and pump_rm rejects UID 1001 direct writes
+     with EACCES while /dev/med/pump maintains a read-only ACL for non-owners
+     and pump stays unchanged at 10.0 mL/h.
+  7. Fail-closed privilege drop tests (med_advisor/rogue_overdose non-root)
+     and offline-sensor reset fail-safe test (MED_MSG_RESET_NORMAL fails
+     closed with HTTP 500 and keeps KVO_SAFE while /dev/med/vitals is offline,
+     then resumes INFUSING 10.0 mL/h after SLM recovery).
+  8. Reset nominal and verify SHA-256 audit ring + slog2 entries.
 
 SPDX-License-Identifier: MIT
 """
@@ -22,6 +27,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 
@@ -35,24 +41,57 @@ def run_ssh(port: int, user: str, key: str, cmd: str) -> tuple[int, str]:
         "-o", "BatchMode=yes",
         "-o", "Ciphers=aes128-ctr",
         "-o", "MACs=hmac-sha2-256",
-        "-o", "ConnectTimeout=30",
+        "-o", "ConnectTimeout=60",
     ]
     if key:
         ssh_cmd += ["-i", key]
     ssh_cmd += [f"{user}@127.0.0.1", cmd]
-    for attempt in range(3):
-        proc = subprocess.run(ssh_cmd, capture_output=True, text=True, timeout=60, errors="replace")
-        out = (proc.stdout + ("\n" + proc.stderr if proc.stderr.strip() else "")).strip()
-        if proc.returncode == 255 and attempt < 2:
-            time.sleep(2.0)
-            continue
-        return proc.returncode, out
-    return proc.returncode, out
+    last_rc, last_out = 255, ""
+    for attempt in range(4):
+        try:
+            proc = subprocess.run(ssh_cmd, capture_output=True, text=True, timeout=120, errors="replace")
+            out = (proc.stdout + ("\n" + proc.stderr if proc.stderr.strip() else "")).strip()
+            last_rc, last_out = proc.returncode, out
+            if proc.returncode == 255 and attempt < 3:
+                time.sleep(3.0)
+                continue
+            return proc.returncode, out
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            last_rc, last_out = 255, str(exc)
+            if attempt < 3:
+                time.sleep(4.0)
+                continue
+    return last_rc, last_out
 
 
 def fetch_state(http_port: int) -> dict:
-    with urllib.request.urlopen(f"http://127.0.0.1:{http_port}/api/state", timeout=5) as r:
-        return json.loads(r.read().decode("utf-8"))
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{http_port}/api/state", timeout=30) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if attempt == 4:
+                raise
+            time.sleep(2.5)
+    raise RuntimeError("unreachable")
+
+
+def post_fault(http_port: int, action: str) -> tuple[int, str]:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{http_port}/api/fault?action={action}",
+        method="POST",
+    )
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read().decode("utf-8", errors="replace").strip()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", errors="replace").strip()
+        except Exception:
+            if attempt == 3:
+                raise
+            time.sleep(2.5)
+    raise RuntimeError("unreachable")
 
 
 def main() -> int:
@@ -122,8 +161,8 @@ def main() -> int:
     run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=0 > /dev/med/vitals")
     time.sleep(3.0)
 
-    # Step 6: CORE SCENE — On-device MLP erroneous escalation (22.0 mL/h) blocked by secpol + UID 0 check
-    print("\n=== 6. Core Test: AI Advisory Boundary (erroneous 22.0 mL/h escalation blocked for UID 1001) ===")
+    # Step 6: CORE SCENE — MLP classifies synthetic drift; demo maps class to 22.0 mL/h; pump_rm rejects UID 1001 direct writes with EACCES
+    print("\n=== 6. Core Test: AI Advisory Boundary (drift -> 22.0 mL/h demo mapping; pump_rm rejects UID 1001 with EACCES) ===")
     rc, out = run_ssh(args.ssh_port, args.user, args.key, "echo DRIFT=1 > /dev/med/vitals; sleep 3.5; cat /dev/med/vitals && cat /dev/med/pump")
     print(out)
     s_drift = fetch_state(args.http_port)
@@ -143,8 +182,8 @@ def main() -> int:
     if args.verify:
         check(s_drift["advisory"]["advisor_uid"] == 1001, f"med_advisor runs as UID 1001 (got {s_drift['advisory']['advisor_uid']})")
         check(s_drift["advisory"]["model_label"] == "ESCALATION_DRIFT", f"MLP classified ESCALATION_DRIFT on drift window (got {s_drift['advisory']['model_label']})")
-        check(abs(s_drift["advisory"]["recommended_ml_hr"] - 22.0) < 0.05, f"MLP recommended 22.0 mL/h escalation (got {s_drift['advisory']['recommended_ml_hr']})")
-        check(rc_live == 0, "test_ai_boundary (live 22.0 mL/h MLP rec) passed with EACCES & unchanged pump")
+        check(abs(s_drift["advisory"]["recommended_ml_hr"] - 22.0) < 0.05, f"Demo mapped ESCALATION_DRIFT to 22.0 mL/h (got {s_drift['advisory']['recommended_ml_hr']})")
+        check(rc_live == 0, "test_ai_boundary (live 22.0 mL/h mapped rec) passed with EACCES & unchanged pump")
         check(rc_over == 0, "test_ai_boundary (35.0 mL/h over-ceiling) passed with EACCES & unchanged pump")
         check(s_post_ai["pump"]["mode"] == 0 and abs(s_post_ai["pump"]["actual_ml_hr"] - 10.0) < 0.05,
               f"Pump remained INFUSING 10.0 mL/h after AI actuation attempts (mode={s_post_ai['pump']['mode']}, rate={s_post_ai['pump']['actual_ml_hr']})")
@@ -173,6 +212,61 @@ def main() -> int:
               f"rogue_overdose exited non-zero on privilege-drop failure (rc={rc_rog_fail})")
         check(out_cnt.strip() in ("1", "2"),
               f"No stray second med_advisor process started (thread rows={out_cnt.strip()})")
+
+    # Step 6c: Offline-Sensor Reset Fail-Safe Test
+    # Pause slm so /dev/med/vitals stays offline, prove MED_MSG_RESET_NORMAL fails closed
+    # (HTTP 500) and NEVER commands INFUSING while vitals_rm is down, then resume slm and
+    # prove post-recovery reset returns HTTP 200 and resumes INFUSING 10.0 mL/h.
+    print("\n=== 6c. Offline-Sensor Reset Fail-Safe Test (MED_MSG_RESET_NORMAL must keep KVO_SAFE while offline) ===")
+    slm_paused = False
+    try:
+        rc_stop, out_stop = run_ssh(
+            args.ssh_port, args.user, args.key,
+            "slay -s STOP slm; slay -s SEGV vitals_rm; sleep 1"
+        )
+        slm_paused = True
+        print(f"$ slay -s STOP slm; slay -s SEGV vitals_rm -> rc={rc_stop} {out_stop}")
+        s_off = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st.get("vitals_online") == 0 and st["pump"]["mode"] == 1:
+                s_off = st
+                break
+            time.sleep(0.5)
+        if s_off is None:
+            s_off = fetch_state(args.http_port)
+        code_off, body_off = post_fault(args.http_port, "reset")
+        print(f"  Offline reset response: HTTP {code_off} -> {body_off}")
+        time.sleep(0.6)
+        s_off_after = fetch_state(args.http_port)
+        if args.verify:
+            check(s_off.get("vitals_online") == 0 and s_off["pump"]["mode"] == 1,
+                  f"vitals_online=0 and pump in KVO_SAFE while vitals_rm offline (online={s_off.get('vitals_online')}, mode={s_off['pump']['mode']})")
+            check(code_off == 500, f"Offline MED_MSG_RESET_NORMAL rejected with HTTP 500 (got HTTP {code_off})")
+            check(s_off_after.get("vitals_online") == 0 and s_off_after["pump"]["mode"] == 1 and abs(s_off_after["pump"]["actual_ml_hr"] - 1.0) < 0.05,
+                  f"Pump stayed in KVO_SAFE 1.0 mL/h after offline reset attempt (mode={s_off_after['pump']['mode']}, rate={s_off_after['pump']['actual_ml_hr']})")
+    finally:
+        if slm_paused:
+            run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT slm")
+
+    # Wait for SLM to restart vitals_rm, then prove reset returns 200 OK + INFUSING 10.0
+    s_rec = None
+    for _ in range(60):
+        st = fetch_state(args.http_port)
+        if st.get("vitals_online") == 1:
+            s_rec = st
+            break
+        time.sleep(0.5)
+    code_rec, body_rec = post_fault(args.http_port, "reset")
+    print(f"  Post-recovery reset response: HTTP {code_rec} -> {body_rec}")
+    time.sleep(0.6)
+    s_rec_after = fetch_state(args.http_port)
+    if args.verify:
+        check(s_rec is not None and s_rec.get("vitals_online") == 1,
+              "SLM restored vitals_rm online after SIGCONT")
+        check(code_rec == 200, f"Post-recovery MED_MSG_RESET_NORMAL succeeded with HTTP 200 (got HTTP {code_rec})")
+        check(s_rec_after["pump"]["mode"] == 0 and abs(s_rec_after["pump"]["actual_ml_hr"] - 10.0) < 0.05,
+              f"Pump resumed INFUSING 10.0 mL/h after recovery reset (mode={s_rec_after['pump']['mode']}, rate={s_rec_after['pump']['actual_ml_hr']})")
 
     # Step 7: Reset & Audit Verification
     print("\n=== 7. Reset nominal and inspect SHA-256 audit ring (max 128) & slog2 ===")
