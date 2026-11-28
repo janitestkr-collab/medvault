@@ -33,6 +33,7 @@ static int g_tick = 0;
 static int g_fail_get_after_clear = 0;
 static int g_fail_next_get_eio = 0;
 static pid_t g_fail_target_pid = 0;
+static int g_freeze_seq = 0;
 
 static int verify_caller_root(resmgr_context_t *ctp) {
     struct _client_info *cinfo = NULL;
@@ -54,6 +55,10 @@ static int on_tick_pulse(message_context_t *ctp, int code, unsigned flags, void 
     (void)ctp; (void)code; (void)flags; (void)handle;
 
     pthread_mutex_lock(&g_lock);
+    if (g_freeze_seq) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
     g_tick++;
     g_sample.seq++;
     g_sample.vitals_pid = (int32_t)getpid();
@@ -122,7 +127,9 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
     buf[nbytes] = '\0';
 
     if (strstr(buf, "FAIL_GET_AFTER_CLEAR=1") != NULL ||
-        strstr(buf, "FAIL_GET_AFTER_CLEAR=0") != NULL) {
+        strstr(buf, "FAIL_GET_AFTER_CLEAR=0") != NULL ||
+        strstr(buf, "FREEZE_SEQ=1") != NULL ||
+        strstr(buf, "FREEZE_SEQ=0") != NULL) {
         if (verify_caller_root(ctp) != EOK) {
             return EACCES;
         }
@@ -153,6 +160,13 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
         g_fail_next_get_eio = 0;
         g_fail_target_pid = 0;
         slog2f(g_slog_buf, 104, SLOG2_INFO, "vitals_rm: cleared one-shot GET_VITALS EIO fault arm");
+    }
+    if (strstr(buf, "FREEZE_SEQ=1") != NULL) {
+        g_freeze_seq = 1;
+        slog2f(g_slog_buf, 106, SLOG2_WARNING, "vitals_rm: synthetic seq freeze enabled");
+    } else if (strstr(buf, "FREEZE_SEQ=0") != NULL) {
+        g_freeze_seq = 0;
+        slog2f(g_slog_buf, 106, SLOG2_INFO, "vitals_rm: synthetic seq freeze cleared");
     }
     pthread_mutex_unlock(&g_lock);
 
@@ -186,6 +200,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         nbytes = (int)sizeof(g_sample);
         break;
     case DCMD_MED_SET_HYPOXIA: {
+        if (verify_caller_root(ctp) != EOK) return EACCES;
         int32_t flag = *(int32_t *)data;
         pthread_mutex_lock(&g_lock);
         g_sample.hypoxia_injected = flag ? 1 : 0;
@@ -199,6 +214,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         break;
     }
     case DCMD_MED_SET_DRIFT: {
+        if (verify_caller_root(ctp) != EOK) return EACCES;
         int32_t flag = *(int32_t *)data;
         pthread_mutex_lock(&g_lock);
         g_sample.drift_injected = flag ? 1 : 0;

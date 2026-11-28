@@ -6,8 +6,9 @@ BASE=/data/medvault
 BIN=$BASE/bin
 export LD_LIBRARY_PATH="$BASE/lib:${LD_LIBRARY_PATH:-/proc/boot:/system/lib:/system/lib/dll}"
 
-# Stop any previous instances cleanly
+# Stop any previous instances cleanly and reset cold-boot latch state
 slay -f slm telemetry_httpd med_safetyd med_advisor vitals_rm pump_rm blackbox_rm >/dev/null 2>&1 || true
+rm -f "$BASE/etc/safety_latch.state" "$BASE/etc/safety_latch.state.tmp"
 sleep 1
 
 # Activate compiled QNX 8.0 security policy at /proc/boot/secpol.bin
@@ -33,7 +34,15 @@ fi
 if [ -n "$SLM_BIN" ]; then
   echo "[medvault] Launching via QNX SLM ($SLM_BIN) with auto-recovery..."
   on -d "$SLM_BIN" -b 1 -r restart "$BASE/etc/slm_config.xml" >/tmp/medvault_slm.log 2>&1 </dev/null
-  sleep 4
+  i=0
+  while [ $i -lt 16 ]; do
+    if [ -e /dev/med/vitals ] && [ -e /dev/med/pump ] && [ -e /dev/name/local/medvault_safety ]; then
+      break
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  sleep 1
 else
   echo "[medvault] slm not found; starting daemons with watchdog loop..."
   "$BIN/blackbox_rm" >/tmp/blackbox_rm.log 2>&1 &

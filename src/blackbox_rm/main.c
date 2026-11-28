@@ -195,8 +195,8 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
     case DCMD_MED_AUDIT_APPEND: {
         med_audit_entry_t *in = (med_audit_entry_t *)data;
         pthread_mutex_lock(&g_lock);
-        append_entry_locked(in->source_pid ? in->source_pid : (int32_t)ctp->info.pid,
-                            in->event_type, in->detail);
+        /* Always attribute entry to the kernel-authenticated sender PID */
+        append_entry_locked((int32_t)ctp->info.pid, in->event_type, in->detail);
         pthread_mutex_unlock(&g_lock);
         break;
     }

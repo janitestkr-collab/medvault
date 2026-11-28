@@ -1,109 +1,93 @@
 # MedVault Concurrency & Reset State Machine
 
-This document specifies the timeout, late-reply, cancellation, retry, and fault-recovery paths across `med_safetyd`, `pump_rm`, and `med_advisor` running on **QNX OS 8.0**.
+This document describes the implemented timeout, late-reply, cancellation, retry, stale-sensor, and restart-recovery paths across `med_safetyd`, `pump_rm`, and `med_advisor` running on **QNX OS 8.0** in QEMU.
 
 ---
 
-## 1. End-to-End Reset & Interlock State Machine (`med_safetyd`)
+## 1. Unified Watchdog & Atomic Reset State Machine (`med_safetyd`)
 
-`watchdog_thread` (`SCHED_FIFO 30`) is the **sole owner** of `g_vitals_fd` and `g_pump_fd`, the sole actuator writer, and the single authority that clears `reset_hold_kvo` and commands `PUMP_MODE_INFUSING`.
+`watchdog_thread` (`SCHED_FIFO 30`) is the sole owner of `g_vitals_fd` and `g_pump_fd`, computes **one desired mode per regular cycle** against the verified pump state, and decides each reset's final outcome (`REQ_SUCCEEDED` vs `REQ_CANCELLED`/`REQ_FAILED`) atomically under `g_lock` (with audit I/O offloaded to `audit_worker_thread`).
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NOMINAL_INFUSING : startup (reset_hold_kvo=0)
+    [*] --> KVO_BOOT : pump_rm starts in KVO_SAFE; med_safetyd loads safety_latch.state & syncs gen from pump_rm
 
-    NOMINAL_INFUSING --> FAULT_KVO : vitals offline (devctl != EOK) -> KVO_SAFE verified
-    NOMINAL_INFUSING --> HYPOXIA_KVO : SpO2 < 90 or HR out of range -> KVO_SAFE verified
-    FAULT_KVO --> NOMINAL_INFUSING : vitals_rm returns in-range & reset_hold_kvo==0
-    HYPOXIA_KVO --> NOMINAL_INFUSING : vitals return in-range & reset_hold_kvo==0
+    KVO_BOOT --> KVO_LATCHED : persisted reset_hold_kvo==1
+    KVO_BOOT --> NOMINAL_INFUSING : reset_hold_kvo==0 & live fresh in-range vitals -> verified INFUSING
 
-    FAULT_KVO --> RESET_IN_PROGRESS : MED_MSG_RESET_NORMAL (euid==0, my_id)
-    HYPOXIA_KVO --> RESET_IN_PROGRESS : MED_MSG_RESET_NORMAL (euid==0, my_id)
-    NOMINAL_INFUSING --> RESET_IN_PROGRESS : MED_MSG_RESET_NORMAL (euid==0, my_id)
-    KVO_LATCHED --> RESET_IN_PROGRESS : follow-up MED_MSG_RESET_NORMAL (new my_id)
+    NOMINAL_INFUSING --> KVO_FAULT : vitals offline/timeout, seq stalled (>=1.0s), or SpO2/HR out of range -> KVO_SAFE
+    KVO_FAULT --> NOMINAL_INFUSING : live fresh in-range vitals & reset_hold_kvo==0 -> deadline-bounded INFUSING verified
+    KVO_FAULT --> KVO_FAULT : auto-resume SET/GET fails -> DCMD_MED_CANCEL_GEN + KVO_SAFE verify (retries next tick)
 
-    state RESET_IN_PROGRESS {
-        [*] --> CHECK_DEADLINE
-        CHECK_DEADLINE --> ABORT_KVO : cancelled or now >= deadline_ns
-        CHECK_DEADLINE --> CLEAR_VITALS : within deadline
-        CLEAR_VITALS --> ABORT_KVO : SET_HYPOXIA/SET_DRIFT/GET_VITALS != EOK or flags != 0
-        CLEAR_VITALS --> WAIT_FRESH_SAMPLE : readback verified (flags==0)
-        WAIT_FRESH_SAMPLE --> ABORT_KVO : fresh read EIO, out-of-range, or deadline expired
-        WAIT_FRESH_SAMPLE --> PUMP_SET_GET : fresh sample (seq > chk.seq) in safe range
-        PUMP_SET_GET --> ABORT_CANCEL_KVO : SET failed/ETIMEDOUT/ESTALE, GET verify failed, or cancelled/late
-        PUMP_SET_GET --> COMMIT_NOMINAL : SET==EOK & GET mode==INFUSING & last_applied_gen==cmd_gen & !cancelled & now<=deadline
+    KVO_FAULT --> RESET_RUNNING : MED_MSG_RESET_NORMAL (euid==0, my_id)
+    NOMINAL_INFUSING --> RESET_RUNNING : MED_MSG_RESET_NORMAL (euid==0, my_id)
+    KVO_LATCHED --> RESET_RUNNING : follow-up MED_MSG_RESET_NORMAL (new my_id)
+
+    state RESET_RUNNING {
+        [*] --> CHECK_PRE
+        CHECK_PRE --> ABORT_LATCH : pre-cancelled or now >= deadline_ns
+        CHECK_PRE --> CLEAR_VITALS : within deadline
+        CLEAR_VITALS --> ABORT_LATCH : SET_HYPOXIA/SET_DRIFT/GET_VITALS != EOK or flags != 0
+        CLEAR_VITALS --> WAIT_FRESH : readback verified (flags==0)
+        WAIT_FRESH --> ABORT_LATCH : fresh read EIO, out-of-range, or deadline expired
+        WAIT_FRESH --> PUMP_APPLY : fresh sample (seq > chk.seq) in safe range
+        PUMP_APPLY --> ATOMIC_DECIDE : command_pump_gen(INFUSING, cmd_gen, deadline_ns) returns prc
+        ATOMIC_DECIDE --> COMMIT_OK : under g_lock: prc==0 & state==REQ_RUNNING & now<=deadline
+        ATOMIC_DECIDE --> ABORT_CANCEL_KVO : under g_lock: cancelled, expired, or prc!=0
     }
 
-    COMMIT_NOMINAL --> NOMINAL_INFUSING : reset_hold_kvo=0, log RESET, reply EOK (HTTP 200)
-    ABORT_KVO --> KVO_LATCHED : reset_hold_kvo=1, verify KVO_SAFE, log RESET_DENY/CMD_FAIL, reply EIO/ETIMEDOUT
-    ABORT_CANCEL_KVO --> KVO_LATCHED : reset_hold_kvo=1, DCMD_MED_CANCEL_GEN(cmd_gen) + KVO_SAFE verify BEFORE reply
+    COMMIT_OK --> NOMINAL_INFUSING : atomic REQ_SUCCEEDED, reset_hold_kvo=0, save_latch(0), reply EOK (HTTP 200)
+    ABORT_LATCH --> KVO_LATCHED : reset_hold_kvo=1, save_latch(1), KVO_SAFE verify, reply EIO/ETIMEDOUT
+    ABORT_CANCEL_KVO --> KVO_LATCHED : reset_hold_kvo=1, save_latch(1), CANCEL_GEN(cmd_gen) + KVO_SAFE verify (active_gen>=cmd_gen)
     KVO_LATCHED --> KVO_LATCHED : regular ticks hold KVO_SAFE (auto-resume suppressed; retry on CMD_FAIL)
 ```
 
 ---
 
-## 2. Pump Command Generation & Apply-Point Guard (`pump_rm`)
+## 2. Pump Generation, Apply-Point Deadline & Safe-Boot Contract (`pump_rm`)
 
-Every `DCMD_MED_SET_PUMP` carries a monotonic `request_gen` and `CLOCK_MONOTONIC` `deadline_ns` (both zero for unconditional safety fallbacks).
+`pump_rm` initializes in **`PUMP_MODE_KVO_SAFE` (`1.0 mL/h`)** on every start or restart. Every `INFUSING` command must supply a non-zero `request_gen` and non-zero `CLOCK_MONOTONIC` `deadline_ns`.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> AUTH_CHECK : DCMD_MED_SET_PUMP / DCMD_MED_CANCEL_GEN
+    [*] --> KVO_INIT : boot/restart in KVO_SAFE (1.0 mL/h, gen=0, active_gen=0)
+    KVO_INIT --> AUTH_CHECK : DCMD_MED_SET_PUMP / DCMD_MED_CANCEL_GEN
     AUTH_CHECK --> REJECT_EACCES : euid != 0 (log AUTH_DENY)
-    AUTH_CHECK --> CLAMP_CHECK : euid == 0 (SET_PUMP)
+    AUTH_CHECK --> VALIDATE_SET : euid == 0 (SET_PUMP)
     AUTH_CHECK --> APPLY_CANCEL : euid == 0 (CANCEL_GEN)
 
-    CLAMP_CHECK --> REJECT_EINVAL : rate < 0 or rate > 25.0 (log CLAMP_BLOCK)
-    CLAMP_CHECK --> APPLY_SAFETY : mode == KVO_SAFE or ESTOP
-    CLAMP_CHECK --> INFUSE_GUARD : mode == INFUSING
+    VALIDATE_SET --> REJECT_EINVAL : invalid mode, NaN/Inf/out-of-range rate, or INFUSING with gen==0 or deadline==0
+    VALIDATE_SET --> APPLY_SAFETY : mode == KVO_SAFE or ESTOP
+    VALIDATE_SET --> INFUSE_GUARD : mode == INFUSING
 
-    INFUSE_GUARD --> REJECT_ETIMEDOUT : deadline_ns != 0 and now > deadline_ns (log PUMP_REJECT EXPIRED)
-    INFUSE_GUARD --> REJECT_ESTALE : request_gen != 0 and request_gen <= active_gen (log PUMP_REJECT STALE_GEN)
-    INFUSE_GUARD --> APPLY_INFUSING : valid generation and within deadline (inc infuse_cmds, log PUMP_CMD)
+    INFUSE_GUARD --> REJECT_EIO : clock_gettime(CLOCK_MONOTONIC) fails
+    INFUSE_GUARD --> REJECT_ETIMEDOUT : now_ns > deadline_ns (log PUMP_REJECT EXPIRED)
+    INFUSE_GUARD --> REJECT_ESTALE : request_gen <= active_gen or request_gen <= last_applied_gen (log PUMP_REJECT STALE_GEN)
+    INFUSE_GUARD --> APPLY_INFUSING : valid strict monotonic gen & within deadline (inc infuse_cmds, log PUMP_CMD)
 
     APPLY_SAFETY --> [*] : always accepted; raise active_gen if request_gen > active_gen
-    APPLY_CANCEL --> [*] : raise active_gen = max(active_gen, cancel_gen); if INFUSING with gen <= active_gen revert to KVO_SAFE
+    APPLY_CANCEL --> [*] : raise active_gen = max(active_gen, cancel_gen); if INFUSING with last_applied_gen <= active_gen revert to KVO_SAFE
 ```
 
 ---
 
-## 3. Read-Only AI Advisory & Unblock Path (`med_safetyd::advisor_poll_thread` <-> `med_advisor`)
+## 3. Read-Only AI Advisory & Disconnect/Unblock Handling (`med_advisor` & `med_safetyd`)
 
-```mermaid
-stateDiagram-v2
-    [*] --> POLL_CONNECT : SCHED_RR 10 (no g_lock held during IPC)
-    POLL_CONNECT --> ARM_TIMEOUT : name_open(medvault_advisor) >= 0
-    ARM_TIMEOUT --> POLL_SLEEP : TimerTimeout(250 ms) == -1 (skip MsgSend)
-    ARM_TIMEOUT --> MSG_SEND : TimerTimeout(250 ms) != -1 (0 or prior flags)
-    MSG_SEND --> UPDATE_CACHE : MsgSend == EOK -> brief g_lock copy to g_latest_adv
-    MSG_SEND --> RECONNECT : MsgSend == -1 (ETIMEDOUT / disconnect) -> name_close & retry next cycle
-    UPDATE_CACHE --> POLL_SLEEP
-    RECONNECT --> POLL_SLEEP
-    POLL_SLEEP --> POLL_CONNECT : usleep(200 ms)
-```
-
-Inside `med_advisor` (`UID 1001`, 64-bit `rcvid_t`):
-- Regular `MED_MSG_GET_SNAPSHOT` copies `g_adv` under `g_lock` and replies immediately (`MsgReply`).
-- On `_PULSE_CODE_UNBLOCK`, `_PULSE_CODE_UNBLOCK_RESTART`, or `_PULSE_CODE_UNBLOCK_TIMER`, `med_advisor` extracts the full 64-bit `rcvid_t` from `msg.pulse.value.sival_ptr`, calls `MsgInfo(blocked_rcvid, &uinfo)`, verifies `(uinfo.flags & _NTO_MI_UNBLOCK_REQ) != 0`, and calls `MsgError(blocked_rcvid, -1)` so the kernel delivers its saved unblock reason (`ETIMEDOUT` or `EINTR`). Stale pulses for already-replied messages fail `MsgInfo()` cleanly and are ignored.
+- `advisor_poll_thread` (`SCHED_RR 10`) runs outside `g_lock`, requests a `250 ms` `TimerTimeout()` (`!= -1` check; skips `MsgSend` on error), and reconnects on error/timeout without blocking `watchdog_thread`.
+- Both `med_safetyd` and `med_advisor` store `MsgReceive()` return values in 64-bit `rcvid_t` and call `ConnectDetach(pulse.scoid)` on `_PULSE_CODE_DISCONNECT`.
+- `med_advisor` handles `_PULSE_CODE_UNBLOCK`, `_PULSE_CODE_UNBLOCK_RESTART`, and `_PULSE_CODE_UNBLOCK_TIMER` via full-width `sival_ptr`, verifies `(uinfo.flags & _NTO_MI_UNBLOCK_REQ) != 0` via `MsgInfo()`, and calls `MsgError(blocked_rcvid, -1)` so the kernel delivers its saved unblock reason.
 
 ---
 
-## 4. Timeout, Late-Reply, Cancellation & Retry Transition Table
+## 4. Verified Paths vs Scoped Boundaries
 
-| Scenario | Trigger | Exact Handling | Pump State & Command History | Caller / UI Result |
-|---|---|---|---|---|
-| **Offline sensor reset** | `/dev/med/vitals` closed during `MED_MSG_RESET_NORMAL` | `watchdog_thread` fails `open`/`devctl`, latches `reset_hold_kvo = 1`, verifies `KVO_SAFE`, logs `RESET_DENY` | Stays `KVO_SAFE 1.0 mL/h`; `0` `INFUSING` cmds | HTTP `500` (`EIO`); UI shows `OFFLINE (LAST SAMPLE)` |
-| **Partial sensor reset (clear OK, readback EIO)** | `SET_HYPOXIA(0)` + `SET_DRIFT(0)` succeed, `GET_VITALS` returns `EIO` | `watchdog_thread` latches `reset_hold_kvo = 1`, verifies `KVO_SAFE`, logs `RESET_DENY (r_hyp=0 r_drf=0 r_get=5)`, suppresses auto-resume even when nominal samples flow | Stays `KVO_SAFE 1.0 mL/h`; `0` `INFUSING` cmds until next verified reset | HTTP `500` (`EIO`); `vitals_online` updates as soon as sensor responds |
-| **Delayed pump response exceeding reset deadline** | `pump_rm` delays `INFUSING` past `deadline_ns` (`2.0 s`) | `watchdog_thread` `TimerTimeout` fires at `2.0 s`, `pump_rm` rejects expired command at apply point (`PUMP_REJECT EXPIRED`, `ETIMEDOUT`), `watchdog_thread` sends `DCMD_MED_CANCEL_GEN(cmd_gen)` + verifies `KVO_SAFE` **before** waking `main()` | `0` `INFUSING` cmds applied; `KVO_SAFE 1.0 mL/h` latched | HTTP `500` (`ETIMEDOUT`); `vitals_online == 1` preserved |
-| **Outer caller timeout / late pump reply** | Outer wait (`4.5 s`) expires before watchdog finishes | `main()` sets `g_cancelled_req_id = my_id` and returns `ETIMEDOUT`; subsequent resets wait on `g_wd_busy_req_id == 0`; when `watchdog_thread` finishes `my_id`, it sees `g_cancelled_req_id == my_id`, never clears `reset_hold_kvo`, runs `cancel_and_ensure_kvo(cmd_gen)`, and completes only `my_id` | Superseded generation rejected (`ESTALE`) or reverted to `KVO_SAFE` | Caller 1 gets `ETIMEDOUT`; Caller 2 gets its own fresh `my_id` & `cmd_gen` |
-| **Pump SET succeeds, verification GET fails** | `DCMD_MED_SET_PUMP(INFUSING)` returns `EOK`, follow-up `DCMD_MED_GET_PUMP` fails (`EIO`) or mismatches `last_applied_gen` | In the **same** reset handler before waking `main()`, `watchdog_thread` latches `reset_hold_kvo = 1`, sends `DCMD_MED_CANCEL_GEN(cmd_gen)`, and verifies `KVO_SAFE` (logging `CMD_FAIL` & `pump_online = 0` if pump unresponsive, retrying on subsequent ticks) | Reverted to `KVO_SAFE 1.0 mL/h` **before** HTTP `500` reply | HTTP `500` (`EIO`); `vitals_online == 1` preserved |
-| **Advisor IPC timeout** | `med_advisor` takes > 250 ms | `advisor_poll_thread` unblocks on `TimerTimeout`, closes/reopens connection next cycle; `watchdog_thread` (`SCHED_FIFO 30`) is completely unaffected | Unaffected (`watchdog_thread` never waits on `med_advisor`) | Advisory resumes updating after reconnect |
+| Path | Implemented Mechanism | Automated QNX 8.0 Test Coverage |
+|---|---|---|
+| **Offline sensor reset** | `bounded_open`/`bounded_devctl` fails -> `reset_hold_kvo=1`, KVO verified, `RESET_DENY` | Step 6c (`slay -s STOP slm; slay -s SEGV vitals_rm`) |
+| **Partial sensor reset (clear OK, readback EIO)** | `watchdog_thread` checks all 3 devctls -> `reset_hold_kvo=1`, KVO verified, logs `r_hyp=0 r_drf=0 r_get=5` | Step 6d (`FAIL_GET_AFTER_CLEAR=1` scoped to caller PID; `0` `INFUSING` cmds; validated `slog2`) |
+| **Delayed pump apply past reset deadline** | `TimerTimeout` + apply-point `now > deadline_ns` (`PUMP_REJECT EXPIRED`) + `CANCEL_GEN` + atomic `g_lock` decision | Step 6e (`DELAY_NEXT_INFUSE_MS=2600` > `2000 ms`; `0` `INFUSING` cmds; follow-up gen > `active_gen`) |
+| **Pump SET OK + verify GET EIO (reset & auto-resume)** | `cancel_and_ensure_kvo(cmd_gen)` verifies `mode==KVO_SAFE` & `active_gen>=cmd_gen`; unified desired-mode reconciliation never skips recurring hypoxia | Step 6f (reset path) & Step 6g (auto-resume + recurring hypoxia) |
+| **Frozen-`seq` or `SIGSTOP`-hung sensor** | 1.0 s `seq` progress check (`STALE_KVO`) + 350 ms `TimerTimeout` on vitals open/devctl; async `audit_worker_thread` | Step 6h (`FREEZE_SEQ=1` and `slay -s STOP vitals_rm`) |
+| **`med_safetyd` or `pump_rm` solo restart during latch** | `pump_rm` boots in `KVO_SAFE`; `med_safetyd` persists `safety_latch.state` and resyncs `g_pump_cmd_gen` from live `pump_rm` | Step 6i (`slay -s SEGV med_safetyd` & `slay -s SEGV pump_rm` while latched; `0` `INFUSING` cmds) |
 
----
-
-## 5. Concurrency Self-Audit Checklist
-
-1. **Shared-FD isolation**: `g_vitals_fd` and `g_pump_fd` are touched exclusively by `watchdog_thread`; `g_bb_fd` inside `post_audit()` and audit-verify is protected by dedicated `g_audit_lock` (never acquired while holding `g_lock`, eliminating lock-order inversion).
-2. **Per-request completion isolation**: `watchdog_thread` clears `g_pending_req_id` only if `g_pending_req_id == my_id` and clears `g_wd_busy_req_id` only after KVO recovery finishes; `main()` drains `g_wd_busy_req_id == 0` before queuing a new reset request.
-3. **Independent status publishing**: `vitals_online` is derived strictly from actual `DCMD_MED_GET_VITALS` results (including during rejected resets), and `pump_online` is derived independently from `DCMD_MED_GET_PUMP`.
-4. **Full-width QNX 8.0 `rcvid_t`**: Both `med_safetyd` and `med_advisor` store `MsgReceive()` returns in 64-bit `rcvid_t`, and `med_advisor` reads full-width `sival_ptr` on all three QNX unblock pulse codes.
+> **Scope Note**: Under QNX OS 8.0 semantics, `TimerTimeout()` applies to the next blocking kernel call and depends on server unblock behavior and host/QEMU scheduling; it does not prove hard worst-case real-time latency bounds. See the **Assumptions and Known Limitations** section in [`README.md`](../README.md).

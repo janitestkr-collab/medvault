@@ -24,7 +24,9 @@
 #include "medvault_ipc.h"
 
 static void send_http(int fd, int code, const char *ctype, const char *body, size_t len) {
-    const char *status_txt = (code == 200) ? "OK" : (code == 400 ? "Bad Request" : "Internal Server Error");
+    const char *status_txt = (code == 200) ? "OK" :
+                             (code == 400 ? "Bad Request" :
+                             (code == 503 ? "Service Unavailable" : "Internal Server Error"));
     char hdr[256];
     int hlen = snprintf(hdr, sizeof(hdr),
         "HTTP/1.1 %d %s\r\n"
@@ -50,11 +52,19 @@ static void handle_state(int cfd) {
     med_system_snapshot_t s;
     memset(&s, 0, sizeof(s));
 
+    int snap_ok = 0;
     int coid = name_open(MED_NAME_SAFETY, 0);
     if (coid >= 0) {
         med_ctrl_msg_t req = { .type = MED_MSG_GET_SNAPSHOT };
-        MsgSend(coid, &req, sizeof(req), &s, sizeof(s));
+        if (MsgSend(coid, &req, sizeof(req), &s, sizeof(s)) != -1) {
+            snap_ok = 1;
+        }
         name_close(coid);
+    }
+    if (!snap_ok) {
+        const char *err_json = "{\"error\":\"med_safetyd unavailable\"}";
+        send_http(cfd, 503, "application/json", err_json, strlen(err_json));
+        return;
     }
 
     char reason[200], sum[400], rec[400], lbl[64];

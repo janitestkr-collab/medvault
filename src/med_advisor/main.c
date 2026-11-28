@@ -382,10 +382,12 @@ int main(void) {
         rcvid_t rcvid = MsgReceive(attach->chid, &msg, sizeof(msg), NULL);
         if (rcvid < 0) continue;
         if (rcvid == 0) {
-            /* Honor QNX unblock pulses with full 64-bit rcvid_t and kernel-saved reason */
-            if (msg.pulse.code == _PULSE_CODE_UNBLOCK ||
-                msg.pulse.code == _PULSE_CODE_UNBLOCK_RESTART ||
-                msg.pulse.code == _PULSE_CODE_UNBLOCK_TIMER) {
+            /* Clean up client disconnects and honor QNX unblock pulses with full 64-bit rcvid_t */
+            if (msg.pulse.code == _PULSE_CODE_DISCONNECT) {
+                ConnectDetach(msg.pulse.scoid);
+            } else if (msg.pulse.code == _PULSE_CODE_UNBLOCK ||
+                       msg.pulse.code == _PULSE_CODE_UNBLOCK_RESTART ||
+                       msg.pulse.code == _PULSE_CODE_UNBLOCK_TIMER) {
                 rcvid_t blocked_rcvid = (rcvid_t)(intptr_t)msg.pulse.value.sival_ptr;
                 struct _msg_info uinfo;
                 if (MsgInfo(blocked_rcvid, &uinfo) == 0 &&

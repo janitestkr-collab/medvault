@@ -401,16 +401,21 @@ def main() -> int:
 
         seqs_d = [s for s, _ in hist_d]
         new_infuse_d = [s for s, m in hist_d if s > pd0["cmds"] and m == "INFUSING"]
-        saw_expired_reject = ("PUMP_REJECT" in raw_dh and "reason=EXPIRED" in raw_dh)
+        expired_gens = [
+            int(m.group(1))
+            for m in re.finditer(r"PUMP_REJECT gen=(\d+) reason=EXPIRED", raw_dh)
+            if int(m.group(1)) > pd0["gen"]
+        ]
 
         if args.verify:
             check(s_hyp3 is not None and s_hyp3["pump"]["mode"] == 1,
                   "Entered hypoxia KVO_SAFE before pump-delay test")
             check(rc_darm == 0, f"Armed pump_rm DELAY_NEXT_INFUSE_MS=2600 (rc={rc_darm})")
             check(code_d1 == 500, f"Delayed reset timed out/cancelled with HTTP 500 (got HTTP {code_d1})")
-            check(saw_expired_reject, "pump_rm rejected expired INFUSING command at apply point (PUMP_REJECT reason=EXPIRED)")
-            check(s_d1["vitals_online"] == 1 and s_d1["vitals"]["spo2_pct"] >= 98,
-                  f"Sensor remained online in snapshot during rejected reset (vitals_online={s_d1['vitals_online']}, spo2={s_d1['vitals']['spo2_pct']})")
+            check(len(expired_gens) >= 1,
+                  f"pump_rm rejected expired INFUSING gen>{pd0['gen']} at apply point (matched gens={expired_gens})")
+            check(s_d1["vitals_online"] == 1 and s_d1["pump_online"] == 1 and s_d1["reset_hold_kvo"] == 1 and s_d1["vitals"]["spo2_pct"] >= 98,
+                  f"Snapshot reflects online sensor/pump and latched KVO (v_on={s_d1['vitals_online']}, p_on={s_d1['pump_online']}, hold={s_d1['reset_hold_kvo']}, spo2={s_d1['vitals']['spo2_pct']})")
             check(s_d1["pump"]["mode"] == 1 and abs(s_d1["pump"]["actual_ml_hr"] - 1.0) < 0.05,
                   f"Pump stayed latched in KVO_SAFE 1.0 mL/h after timed-out reset (mode={s_d1['pump']['mode']}, rate={s_d1['pump']['actual_ml_hr']})")
             check(pd0["pid"] == pd1["pid"] and pd1["infuse_cmds"] == pd0["infuse_cmds"],
@@ -428,30 +433,32 @@ def main() -> int:
         print(f"  Post-clean-reset pump: {pump_d2}")
         if args.verify:
             check(code_d2 == 200, f"Follow-up clean reset after delay succeeded with HTTP 200 (got HTTP {code_d2})")
-            check(s_d2["pump"]["mode"] == 0 and abs(s_d2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
-                  f"Pump resumed INFUSING 10.0 mL/h on verified follow-up reset (mode={s_d2['pump']['mode']}, rate={s_d2['pump']['actual_ml_hr']})")
-            check(pd2["infuse_cmds"] == pd0["infuse_cmds"] + 1 and pd2["gen"] > pd1["active_gen"],
+            check(s_d2["pump"]["mode"] == 0 and s_d2["reset_hold_kvo"] == 0 and abs(s_d2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
+                  f"Pump resumed INFUSING 10.0 mL/h and cleared latch on verified follow-up reset (mode={s_d2['pump']['mode']}, hold={s_d2['reset_hold_kvo']}, rate={s_d2['pump']['actual_ml_hr']})")
+            check(pd2["pid"] == pd0["pid"] and pd2["infuse_cmds"] == pd0["infuse_cmds"] + 1 and pd2["gen"] > pd1["active_gen"],
                   f"Exactly one INFUSING command applied with fresh generation (infuse_cmds: {pd0['infuse_cmds']} -> {pd2['infuse_cmds']}, gen={pd2['gen']} > active_gen={pd1['active_gen']})")
     finally:
         run_ssh(args.ssh_port, args.user, args.key, "echo DELAY_NEXT_INFUSE_MS=0 > /dev/med/pump; echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
 
     # Step 6f: Pump SET Succeeds + Verification GET Fails Test
-    # Arm pump_rm FAIL_GET_AFTER_INFUSE=1. Verify KVO_SAFE is restored and verified
-    # BEFORE the HTTP 500 error reply returns, vitals_online stays 1, and pump stays latched until follow-up reset.
-    print("\n=== 6f. Pump Verify-GET EIO Test (SET ok, GET fails -> KVO restored BEFORE HTTP 500 reply) ===")
+    print("\n=== 6f. Pump Verify-GET EIO Test (SET ok, GET fails -> KVO restored & latched until follow-up reset) ===")
     try:
         run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        s_hyp4 = None
         for _ in range(30):
             st = fetch_state(args.http_port)
             if st["pump"]["mode"] == 1 and st["vitals"]["spo2_pct"] < 90:
+                s_hyp4 = st
                 break
             time.sleep(0.3)
+        rc_gp0, pump_g0 = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        pg0 = parse_pump_info(pump_g0)
         rc_garm, _ = run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=1 > /dev/med/pump")
         code_g1, body_g1 = post_fault(args.http_port, "reset")
-        # Read pump IMMEDIATELY upon HTTP 500 reply (zero sleep) to confirm KVO restoration preceded reply!
-        _, pump_g_imm = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        rc_gi, pump_g_imm = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
         pg_imm = parse_pump_info(pump_g_imm)
         s_g_imm = fetch_state(args.http_port)
+        rc_gl, hist_g, raw_gh = fetch_pump_history(pg0["pid"])
         print(f"  Verify-GET EIO reset response: HTTP {code_g1} -> {body_g1}")
         print(f"  Immediate pump state on HTTP 500: {pump_g_imm}")
 
@@ -464,19 +471,228 @@ def main() -> int:
         time.sleep(0.5)
         s_g2 = fetch_state(args.http_port)
         print(f"  Follow-up clean reset: HTTP {code_g2} -> {body_g2}")
+
+        new_cmds_g = [(s, m) for s, m in hist_g if s > pg0["cmds"]]
         if args.verify:
-            check(rc_garm == 0, f"Armed pump_rm FAIL_GET_AFTER_INFUSE=1 (rc={rc_garm})")
+            check(s_hyp4 is not None and s_hyp4["pump"]["mode"] == 1 and rc_gp0 == 0,
+                  "Entered hypoxia KVO_SAFE before verify-GET EIO test")
+            check(rc_garm == 0 and rc_gi == 0, f"Armed pump_rm FAIL_GET_AFTER_INFUSE=1 (rc={rc_garm})")
             check(code_g1 == 500, f"Pump verify-GET failure rejected with HTTP 500 (got HTTP {code_g1})")
-            check(pg_imm["mode"] == "KVO_SAFE",
-                  f"Pump was ALREADY reverted to KVO_SAFE before HTTP 500 returned (got {pg_imm['mode']})")
-            check(s_g_imm["vitals_online"] == 1,
-                  f"Sensor remained online in snapshot during pump verify failure (vitals_online={s_g_imm['vitals_online']})")
+            check(pg_imm["mode"] == "KVO_SAFE" and pg_imm["active_gen"] > pg0["active_gen"],
+                  f"Pump reverted to KVO_SAFE with raised active_gen ({pg0['active_gen']} -> {pg_imm['active_gen']})")
+            check(rc_gl == 0 and len(new_cmds_g) >= 2 and new_cmds_g[0][1] == "INFUSING" and new_cmds_g[-1][1] == "KVO_SAFE",
+                  f"Pump command order shows INFUSING followed by compensating KVO_SAFE ({new_cmds_g})")
+            check(s_g_imm["vitals_online"] == 1 and s_g_imm["pump_online"] == 1 and s_g_imm["reset_hold_kvo"] == 1,
+                  f"Snapshot shows online sensor/pump and latched KVO (v_on={s_g_imm['vitals_online']}, p_on={s_g_imm['pump_online']}, hold={s_g_imm['reset_hold_kvo']})")
             check(pg_later["mode"] == "KVO_SAFE" and pg_later["infuse_cmds"] == pg_imm["infuse_cmds"],
                   f"Pump remained latched in KVO_SAFE across 2.0s of nominal vitals (mode={pg_later['mode']}, infuse_cmds={pg_imm['infuse_cmds']}->{pg_later['infuse_cmds']})")
-            check(code_g2 == 200 and s_g2["pump"]["mode"] == 0 and abs(s_g2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
-                  f"Follow-up clean reset restored INFUSING 10.0 mL/h (HTTP {code_g2}, mode={s_g2['pump']['mode']}, rate={s_g2['pump']['actual_ml_hr']})")
+            check(code_g2 == 200 and s_g2["pump"]["mode"] == 0 and s_g2["reset_hold_kvo"] == 0 and abs(s_g2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
+                  f"Follow-up clean reset restored INFUSING 10.0 mL/h (HTTP {code_g2}, mode={s_g2['pump']['mode']}, hold={s_g2['reset_hold_kvo']}, rate={s_g2['pump']['actual_ml_hr']})")
     finally:
         run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=0 > /dev/med/pump; echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+
+    # Step 6g: Auto-Resume Verify-GET Failure + Recurring Hypoxia Test (G3g HIGH #2)
+    print("\n=== 6g. Auto-Resume Verify-GET EIO + Recurring Hypoxia Test (must never miss KVO on recurrence) ===")
+    try:
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        s_ar0 = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["pump"]["mode"] == 1 and st["vitals"]["spo2_pct"] < 90:
+                s_ar0 = st
+                break
+            time.sleep(0.3)
+        _, pump_ar0 = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        par0 = parse_pump_info(pump_ar0)
+        rc_ar_arm, _ = run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=1 > /dev/med/pump")
+        # Clear hypoxia directly on /dev/med/vitals (auto-resume path, not operator reset)
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=0 > /dev/med/vitals")
+        time.sleep(0.45)
+        # Re-inject hypoxia immediately to verify reconciliation still forces KVO_SAFE
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        time.sleep(1.2)
+        s_ar1 = fetch_state(args.http_port)
+        _, pump_ar1 = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        par1 = parse_pump_info(pump_ar1)
+        print(f"  Post-recurring-hypoxia pump: {pump_ar1}")
+        # Now clear hypoxia cleanly and verify normal auto-resume restores INFUSING 10.0
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=0 > /dev/med/vitals")
+        s_ar2 = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["pump"]["mode"] == 0 and st["vitals"]["spo2_pct"] >= 98:
+                s_ar2 = st
+                break
+            time.sleep(0.3)
+        if args.verify:
+            check(s_ar0 is not None and s_ar0["pump"]["mode"] == 1 and rc_ar_arm == 0,
+                  "Entered hypoxia KVO_SAFE and armed FAIL_GET_AFTER_INFUSE=1 for auto-resume")
+            check(s_ar1["pump"]["mode"] == 1 and par1["mode"] == "KVO_SAFE" and abs(s_ar1["pump"]["actual_ml_hr"] - 1.0) < 0.05,
+                  f"Recurring hypoxia after auto-resume verify-GET EIO enforced KVO_SAFE 1.0 mL/h (mode={par1['mode']})")
+            check(s_ar2 is not None and s_ar2["pump"]["mode"] == 0 and abs(s_ar2["pump"]["actual_ml_hr"] - 10.0) < 0.05,
+                  "Subsequent clean hypoxia clear auto-resumed INFUSING 10.0 mL/h")
+    finally:
+        run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_INFUSE=0 > /dev/med/pump; echo 'HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+
+    # Step 6h: Frozen Sensor (seq stall) & Hung Sensor (SIGSTOP) Fail-Safe Test (G3g HIGH #3)
+    print("\n=== 6h. Frozen-Seq & Hung-Sensor (SIGSTOP) Watchdog Fail-Safe Test ===")
+    vitals_stopped = False
+    try:
+        # Part A: Responsive sensor with frozen seq -> STALE_KVO
+        rc_fz, _ = run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=1 > /dev/med/vitals")
+        s_fz = fetch_state(args.http_port)
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            s_fz = st
+            if st["vitals_online"] == 0 and st["pump"]["mode"] == 1:
+                break
+            time.sleep(0.5)
+        _, bb_fz = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/blackbox | tail -n 8")
+        print(f"  Frozen-seq state: vitals_online={s_fz['vitals_online']} mode={s_fz['pump']['mode']} rate={s_fz['pump']['actual_ml_hr']}")
+        run_ssh(args.ssh_port, args.user, args.key, "echo FREEZE_SEQ=0 > /dev/med/vitals")
+        s_unfz = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["vitals_online"] == 1 and st["pump"]["mode"] == 0:
+                s_unfz = st
+                break
+            time.sleep(0.3)
+
+        # Part B: Alive but hung vitals_rm (SIGSTOP) -> bounded TimerTimeout -> KVO_SAFE
+        rc_stp, _ = run_ssh(args.ssh_port, args.user, args.key, "slay -s STOP vitals_rm")
+        vitals_stopped = True
+        s_hung = fetch_state(args.http_port)
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            s_hung = st
+            if st["vitals_online"] == 0 and st["pump"]["mode"] == 1:
+                break
+            time.sleep(0.5)
+        print(f"  SIGSTOP-hung vitals state: vitals_online={s_hung['vitals_online']} mode={s_hung['pump']['mode']} rate={s_hung['pump']['actual_ml_hr']}")
+        run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
+        vitals_stopped = False
+        s_cont = None
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["vitals_online"] == 1 and st["pump"]["mode"] == 0:
+                s_cont = st
+                break
+            time.sleep(0.3)
+
+        if args.verify:
+            check(rc_fz == 0 and s_fz["vitals_online"] == 0 and s_fz["pump"]["mode"] == 1 and abs(s_fz["pump"]["actual_ml_hr"] - 1.0) < 0.05,
+                  f"Frozen vitals seq triggered KVO_SAFE 1.0 mL/h and vitals_online=0 (online={s_fz['vitals_online']}, mode={s_fz['pump']['mode']})")
+            check("STALE_KVO" in bb_fz, "Blackbox logged STALE_KVO on frozen vitals seq")
+            check(s_unfz is not None and s_unfz["pump"]["mode"] == 0,
+                  "Unfreezing vitals seq restored vitals_online=1 and INFUSING 10.0 mL/h")
+            check(rc_stp in (0, 1) and s_hung["vitals_online"] == 0 and s_hung["pump"]["mode"] == 1 and abs(s_hung["pump"]["actual_ml_hr"] - 1.0) < 0.05,
+                  f"Hung vitals_rm (SIGSTOP) timed out cleanly into KVO_SAFE 1.0 mL/h (slay_rc={rc_stp}, online={s_hung['vitals_online']}, mode={s_hung['pump']['mode']})")
+            check(s_cont is not None and s_cont["pump"]["mode"] == 0,
+                  "SIGCONT on vitals_rm restored vitals_online=1 and INFUSING 10.0 mL/h")
+    finally:
+        if vitals_stopped:
+            run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
+        run_ssh(args.ssh_port, args.user, args.key, "echo 'FREEZE_SEQ=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
+
+    # Step 6i: Restart Safety Tests (med_safetyd restart + pump_rm restart while KVO latched — G3g HIGH #4)
+    print("\n=== 6i. Restart Safety Tests (med_safetyd & pump_rm restarts preserve KVO latch and generation sync) ===")
+    try:
+        # Latch reset_hold_kvo=1 via partial sensor readback EIO
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["pump"]["mode"] == 1 and st["vitals"]["spo2_pct"] < 90:
+                break
+            time.sleep(0.3)
+        run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_CLEAR=1 > /dev/med/vitals")
+        code_l0, _ = post_fault(args.http_port, "reset")
+        time.sleep(0.8)
+        s_pre_sr = fetch_state(args.http_port)
+        _, pump_pre_sr = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        psr0 = parse_pump_info(pump_pre_sr)
+        old_spid = s_pre_sr["safety_pid"]
+        print(f"  Part A pre-safetyd-restart: safety_pid={old_spid} hold={s_pre_sr['reset_hold_kvo']} pump={pump_pre_sr}")
+
+        # Part A: Solo restart of med_safetyd via SIGSEGV (SLM restarts it)
+        run_ssh(args.ssh_port, args.user, args.key, "slay -s SEGV med_safetyd")
+        s_post_sr = None
+        for _ in range(45):
+            try:
+                st = fetch_state(args.http_port)
+                if st["safety_pid"] != old_spid and st["safety_pid"] != 0:
+                    s_post_sr = st
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+        time.sleep(2.0)
+        s_post_sr2 = fetch_state(args.http_port)
+        _, pump_post_sr = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        psr1 = parse_pump_info(pump_post_sr)
+        print(f"  Part A post-safetyd-restart (2.0s later): safety_pid={s_post_sr2['safety_pid']} hold={s_post_sr2['reset_hold_kvo']} pump={pump_post_sr}")
+
+        # Follow-up clean reset must succeed on first try (proving gen resynced > active_gen)
+        code_sr_ok, body_sr_ok = post_fault(args.http_port, "reset")
+        time.sleep(0.5)
+        s_sr_ok = fetch_state(args.http_port)
+        _, pump_sr_ok = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        psr2 = parse_pump_info(pump_sr_ok)
+        print(f"  Part A follow-up reset: HTTP {code_sr_ok} pump={pump_sr_ok}")
+
+        # Part B: Re-latch reset_hold_kvo=1, then solo restart pump_rm via SIGSEGV
+        run_ssh(args.ssh_port, args.user, args.key, "echo HYPOXIA=1 > /dev/med/vitals")
+        for _ in range(30):
+            st = fetch_state(args.http_port)
+            if st["pump"]["mode"] == 1 and st["vitals"]["spo2_pct"] < 90:
+                break
+            time.sleep(0.3)
+        run_ssh(args.ssh_port, args.user, args.key, "echo FAIL_GET_AFTER_CLEAR=1 > /dev/med/vitals")
+        code_l1, _ = post_fault(args.http_port, "reset")
+        time.sleep(0.8)
+        _, pump_pre_pr = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        ppr0 = parse_pump_info(pump_pre_pr)
+        old_ppid = ppr0["pid"]
+        print(f"  Part B pre-pump-restart: pump_pid={old_ppid} pump={pump_pre_pr}")
+
+        run_ssh(args.ssh_port, args.user, args.key, "slay -s SEGV pump_rm")
+        ppr1 = None
+        for _ in range(45):
+            rc_pr, txt_pr = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+            if rc_pr == 0:
+                info_pr = parse_pump_info(txt_pr)
+                if info_pr["pid"] > 0 and info_pr["pid"] != old_ppid:
+                    ppr1 = info_pr
+                    break
+            time.sleep(0.5)
+        time.sleep(2.0)
+        _, pump_post_pr = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        ppr2 = parse_pump_info(pump_post_pr)
+        s_post_pr = fetch_state(args.http_port)
+        print(f"  Part B post-pump-restart (2.0s later): hold={s_post_pr['reset_hold_kvo']} pump={pump_post_pr}")
+
+        code_pr_ok, body_pr_ok = post_fault(args.http_port, "reset")
+        time.sleep(0.5)
+        _, pump_pr_ok = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
+        ppr3 = parse_pump_info(pump_pr_ok)
+        print(f"  Part B follow-up reset: HTTP {code_pr_ok} pump={pump_pr_ok}")
+
+        if args.verify:
+            check(code_l0 == 500 and s_pre_sr["reset_hold_kvo"] == 1,
+                  "Latched reset_hold_kvo=1 before med_safetyd restart test")
+            check(s_post_sr is not None and s_post_sr2["safety_pid"] != old_spid,
+                  f"SLM restarted med_safetyd with new PID ({old_spid} -> {s_post_sr2['safety_pid']})")
+            check(s_post_sr2["reset_hold_kvo"] == 1 and psr1["mode"] == "KVO_SAFE" and psr1["infuse_cmds"] == psr0["infuse_cmds"],
+                  f"Restarted med_safetyd preserved KVO latch with 0 INFUSING cmds (hold={s_post_sr2['reset_hold_kvo']}, infuse_cmds={psr0['infuse_cmds']}->{psr1['infuse_cmds']})")
+            check(code_sr_ok == 200 and psr2["mode"] == "INFUSING" and psr2["infuse_cmds"] == psr0["infuse_cmds"] + 1 and psr2["gen"] > psr1["active_gen"],
+                  f"Restarted med_safetyd resynced generation and restored INFUSING 10.0 on verified reset (gen={psr2['gen']} > active_gen={psr1['active_gen']})")
+            check(code_l1 == 500 and ppr1 is not None and ppr2["pid"] != old_ppid,
+                  f"SLM restarted pump_rm with new PID ({old_ppid} -> {ppr2['pid']})")
+            check(ppr2["mode"] == "KVO_SAFE" and ppr2["infuse_cmds"] == 0 and s_post_pr["reset_hold_kvo"] == 1,
+                  f"Restarted pump_rm booted in KVO_SAFE with 0 INFUSING cmds while latched (mode={ppr2['mode']}, infuse_cmds={ppr2['infuse_cmds']}, hold={s_post_pr['reset_hold_kvo']})")
+            check(code_pr_ok == 200 and ppr3["mode"] == "INFUSING" and ppr3["infuse_cmds"] == 1,
+                  f"Follow-up verified reset after pump_rm restart issued exactly 1 INFUSING 10.0 cmd (infuse_cmds={ppr3['infuse_cmds']})")
+    finally:
+        run_ssh(args.ssh_port, args.user, args.key, "echo 'FAIL_GET_AFTER_CLEAR=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals")
 
     # Step 7: Reset & Audit Verification
     print("\n=== 7. Reset nominal and inspect SHA-256 audit ring (max 128) & slog2 ===")

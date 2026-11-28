@@ -1,8 +1,8 @@
 /*
  * pump_rm — QNX OS 8.0 Resource Manager (/dev/med/pump)
- * Enforces hardware-style hard dose bounds, Keep-Vein-Open (KVO) fail-safe mode,
- * strict caller credential verification (UID/secpol), and generation/deadline
- * guards so expired or cancelled INFUSING commands are rejected at apply time.
+ * Boots in KVO_SAFE (1.0 mL/h), enforces hard dose bounds, caller credential
+ * verification (UID 0), and strict monotonic generation + CLOCK_MONOTONIC
+ * apply-point deadline guards on every INFUSING command.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -41,10 +41,11 @@ static int      g_fail_get_after_infuse = 0;
 static int      g_fail_next_get_eio = 0;
 static pid_t    g_fail_get_target_pid = 0;
 
-static uint64_t monotonic_ns(void) {
+static int monotonic_ns(uint64_t *out_ns) {
     struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -1;
+    *out_ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    return 0;
 }
 
 static void audit_log(const char *ev_type, const char *detail) {
@@ -80,7 +81,7 @@ static int verify_authorized_writer(resmgr_context_t *ctp, pid_t *out_pid, uid_t
 static int on_tick_pulse(message_context_t *ctp, int code, unsigned flags, void *handle) {
     (void)ctp; (void)code; (void)flags; (void)handle;
     pthread_mutex_lock(&g_lock);
-    /* Accumulate delivered volume over 200ms (0.2s / 3600s) */
+    /* Accumulate simulated delivered volume over 200ms (0.2s / 3600s) */
     g_pump.total_infused_ml += g_pump.actual_ml_hr * (0.2f / 3600.0f);
     pthread_mutex_unlock(&g_lock);
     return 0;
@@ -212,6 +213,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             pthread_mutex_lock(&g_lock);
             g_pump.auth_reject_count++;
             pthread_mutex_unlock(&g_lock);
+            char d[120];
+            snprintf(d, sizeof(d), "Blocked unauthorized DCMD_MED_CANCEL_GEN from pid=%d uid=%u",
+                     (int)caller_pid, (unsigned)caller_uid);
+            slog2f(g_slog_buf, 201, SLOG2_ERROR, "%s", d);
+            audit_log("AUTH_DENY", d);
             return EACCES;
         }
         uint32_t cancel_gen = *(uint32_t *)data;
@@ -271,7 +277,12 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         memcpy(&cmd_copy, data, sizeof(cmd_copy));
         cmd_copy.reason[sizeof(cmd_copy.reason) - 1] = '\0';
 
-        if (cmd_copy.requested_ml_hr < MED_PUMP_MIN_ML_HR || cmd_copy.requested_ml_hr > MED_PUMP_MAX_ML_HR) {
+        if (cmd_copy.requested_mode > PUMP_MODE_ESTOP) {
+            return EINVAL;
+        }
+        /* Reject NaN, +/-Inf, negative, and >25.0 mL/h values */
+        if (!(cmd_copy.requested_ml_hr >= MED_PUMP_MIN_ML_HR &&
+              cmd_copy.requested_ml_hr <= MED_PUMP_MAX_ML_HR)) {
             pthread_mutex_lock(&g_lock);
             g_pump.clamp_reject_count++;
             snprintf(g_pump.last_reason, sizeof(g_pump.last_reason),
@@ -284,8 +295,14 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EINVAL;
         }
 
-        /* Fault-injection delay hook for INFUSING commands: sleep BEFORE apply-point check */
+        /* Every INFUSING command MUST carry a non-zero generation and non-zero deadline */
         if (cmd_copy.requested_mode == PUMP_MODE_INFUSING) {
+            if (cmd_copy.request_gen == 0 || cmd_copy.deadline_ns == 0) {
+                slog2f(g_slog_buf, 203, SLOG2_WARNING,
+                       "PUMP_REJECT gen=%u reason=MISSING_GEN_OR_DEADLINE pid=%d",
+                       cmd_copy.request_gen, (int)caller_pid);
+                return EINVAL;
+            }
             uint32_t delay_ms = 0;
             pthread_mutex_lock(&g_lock);
             if (g_delay_next_infuse_ms > 0) {
@@ -303,22 +320,32 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 
         pthread_mutex_lock(&g_lock);
 
-        /* Apply-point deadline and generation guards for INFUSING commands.
+        /* Apply-point deadline and strict monotonic generation guards for INFUSING.
          * KVO_SAFE and ESTOP are safety fallbacks and are NEVER rejected for expiry/gen. */
         if (cmd_copy.requested_mode == PUMP_MODE_INFUSING) {
-            if (cmd_copy.deadline_ns != 0 && monotonic_ns() > cmd_copy.deadline_ns) {
+            uint64_t now_ns = 0;
+            if (monotonic_ns(&now_ns) != 0) {
+                pthread_mutex_unlock(&g_lock);
+                slog2f(g_slog_buf, 203, SLOG2_ERROR,
+                       "PUMP_REJECT gen=%u reason=CLOCK_ERR pid=%d",
+                       cmd_copy.request_gen, (int)caller_pid);
+                return EIO;
+            }
+            if (now_ns > cmd_copy.deadline_ns) {
                 pthread_mutex_unlock(&g_lock);
                 slog2f(g_slog_buf, 203, SLOG2_WARNING,
                        "PUMP_REJECT gen=%u reason=EXPIRED pid=%d",
                        cmd_copy.request_gen, (int)caller_pid);
                 return ETIMEDOUT;
             }
-            if (cmd_copy.request_gen != 0 && cmd_copy.request_gen <= g_pump.active_gen) {
+            if (cmd_copy.request_gen <= g_pump.active_gen ||
+                cmd_copy.request_gen <= g_pump.last_applied_gen) {
                 uint32_t active_g = g_pump.active_gen;
+                uint32_t last_g = g_pump.last_applied_gen;
                 pthread_mutex_unlock(&g_lock);
                 slog2f(g_slog_buf, 203, SLOG2_WARNING,
-                       "PUMP_REJECT gen=%u reason=STALE_GEN active_gen=%u pid=%d",
-                       cmd_copy.request_gen, active_g, (int)caller_pid);
+                       "PUMP_REJECT gen=%u reason=STALE_GEN active_gen=%u last_gen=%u pid=%d",
+                       cmd_copy.request_gen, active_g, last_g, (int)caller_pid);
                 return ESTALE;
             }
         } else if (cmd_copy.request_gen > g_pump.active_gen) {
@@ -330,7 +357,9 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         g_pump.mode = cmd_copy.requested_mode;
         g_pump.commanded_ml_hr = cmd_copy.requested_ml_hr;
         g_pump.last_writer_pid = (int32_t)caller_pid;
-        g_pump.last_applied_gen = cmd_copy.request_gen;
+        if (cmd_copy.request_gen > g_pump.last_applied_gen) {
+            g_pump.last_applied_gen = cmd_copy.request_gen;
+        }
         snprintf(g_pump.last_reason, sizeof(g_pump.last_reason), "%s", cmd_copy.reason);
 
         if (cmd_copy.requested_mode == PUMP_MODE_ESTOP) {
@@ -351,7 +380,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         }
         g_cmd_seq++;
         uint32_t cseq = g_cmd_seq;
-        uint32_t cgen = g_pump.last_applied_gen;
+        uint32_t cgen = cmd_copy.request_gen;
         float arate = g_pump.actual_ml_hr;
         uint32_t amode = g_pump.mode;
         char creason[96];
@@ -387,12 +416,14 @@ int main(void) {
     scfg.buffer_config[0].num_pages = 4;
     slog2_register(&scfg, &g_slog_buf, 0);
 
+    /* Boot safe in KVO_SAFE (1.0 mL/h); never start in nominal INFUSING on restart */
     memset(&g_pump, 0, sizeof(g_pump));
-    g_pump.mode = PUMP_MODE_INFUSING;
-    g_pump.commanded_ml_hr = MED_PUMP_DEFAULT_ML_HR;
-    g_pump.actual_ml_hr = MED_PUMP_DEFAULT_ML_HR;
+    g_pump.mode = PUMP_MODE_KVO_SAFE;
+    g_pump.commanded_ml_hr = MED_PUMP_KVO_ML_HR;
+    g_pump.actual_ml_hr = MED_PUMP_KVO_ML_HR;
     g_pump.pump_pid = (int32_t)getpid();
-    snprintf(g_pump.last_reason, sizeof(g_pump.last_reason), "Nominal infusion started");
+    snprintf(g_pump.last_reason, sizeof(g_pump.last_reason),
+             "Pump initialized in KVO_SAFE awaiting safety supervisor");
 
     dispatch_t *dpp = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
     if (!dpp) {
@@ -432,15 +463,25 @@ int main(void) {
 
     int pulse_code = pulse_attach(dpp, MSG_FLAG_ALLOC_PULSE, 0, on_tick_pulse, NULL);
     int coid = message_connect(dpp, MSG_FLAG_SIDE_CHANNEL);
+    if (pulse_code == -1 || coid == -1) {
+        perror("pump_rm: pulse_attach/message_connect");
+        return EXIT_FAILURE;
+    }
     struct sigevent ev;
     SIGEV_PULSE_INIT(&ev, coid, SIGEV_PULSE_PRIO_INHERIT, pulse_code, 0);
     timer_t tid;
-    timer_create(CLOCK_MONOTONIC, &ev, &tid);
+    if (timer_create(CLOCK_MONOTONIC, &ev, &tid) == -1) {
+        perror("pump_rm: timer_create");
+        return EXIT_FAILURE;
+    }
     struct itimerspec its = { .it_value = {0, 200000000L}, .it_interval = {0, 200000000L} };
-    timer_settime(tid, 0, &its, NULL);
+    if (timer_settime(tid, 0, &its, NULL) == -1) {
+        perror("pump_rm: timer_settime");
+        return EXIT_FAILURE;
+    }
 
-    slog2f(g_slog_buf, 200, SLOG2_INFO, "pump_rm started pid=%d path=%s", getpid(), MED_PATH_PUMP);
-    printf("[pump_rm] mounted %s (pid=%d, mode=0644, hard_max=%.1f mL/h)\n",
+    slog2f(g_slog_buf, 200, SLOG2_INFO, "pump_rm started safe (KVO_SAFE) pid=%d path=%s", getpid(), MED_PATH_PUMP);
+    printf("[pump_rm] mounted %s in KVO_SAFE (pid=%d, mode=0644, hard_max=%.1f mL/h)\n",
            MED_PATH_PUMP, getpid(), MED_PUMP_MAX_ML_HR);
     fflush(stdout);
 
