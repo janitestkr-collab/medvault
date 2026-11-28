@@ -19,7 +19,8 @@ BINS = \
 	$(BUILD)/med_advisor \
 	$(BUILD)/telemetry_httpd \
 	$(BUILD)/rogue_overdose \
-	$(BUILD)/cpu_storm
+	$(BUILD)/cpu_storm \
+	$(BUILD)/test_ai_boundary
 
 .PHONY: all clean policy
 
@@ -40,8 +41,8 @@ $(BUILD)/blackbox_rm: src/blackbox_rm/main.c include/medvault_ipc.h
 $(BUILD)/med_safetyd: src/med_safetyd/main.c include/medvault_ipc.h
 	$(CC) $(CFLAGS) $< -o $@ -lslog2
 
-$(BUILD)/med_advisor: src/med_advisor/main.c include/medvault_ipc.h
-	$(CC) $(CFLAGS) $< -o $@ -lslog2
+$(BUILD)/med_advisor: src/med_advisor/main.c include/medvault_ipc.h include/medvault_model_weights.h
+	$(CC) $(CFLAGS) $< -o $@ -lslog2 -lm
 
 $(BUILD)/telemetry_httpd: src/telemetry_httpd/main.c include/medvault_ipc.h
 	$(CC) $(CFLAGS) $< -o $@ -lsocket
@@ -50,6 +51,9 @@ $(BUILD)/rogue_overdose: src/fault_tools/rogue_overdose.c include/medvault_ipc.h
 	$(CC) $(CFLAGS) $< -o $@
 
 $(BUILD)/cpu_storm: src/fault_tools/cpu_storm.c
+	$(CC) $(CFLAGS) $< -o $@
+
+$(BUILD)/test_ai_boundary: src/fault_tools/test_ai_boundary.c include/medvault_ipc.h
 	$(CC) $(CFLAGS) $< -o $@
 
 policy: $(BUILD) qnx_config/medvault.secpol

@@ -3,125 +3,258 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MedVault — Multi-Process Safety Interlock Demo (QNX OS 8.0)</title>
+<title>MedVault — AI Advisory That Cannot Actuate (QNX OS 8.0)</title>
 <style>
   :root {
-    --bg: #0b1017; --card: #131b26; --border: #243247; --fg: #e6edf5;
-    --dim: #8b9bb4; --green: #2ee59d; --amber: #ffb84d; --red: #ff5c6c; --cyan: #4cc9f0;
+    --bg: #0b1017; --card: #131b26; --panel: #0e151f; --border: #243247; --fg: #e6edf5;
+    --dim: #8b9bb4; --green: #2ee59d; --amber: #ffb84d; --red: #ff5c6c; --cyan: #4cc9f0; --purple: #b388ff;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, sans-serif; }
-  body { background: var(--bg); color: var(--fg); padding: 12px 16px; line-height: 1.35; }
-  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 10px; }
-  .brand h1 { font-size: 18px; letter-spacing: 0.3px; }
-  .brand small { color: var(--dim); font-size: 11px; }
-  .badges { display: flex; gap: 7px; flex-wrap: wrap; }
-  .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--card); }
+  body { background: var(--bg); color: var(--fg); padding: 10px 14px; line-height: 1.32; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 7px; margin-bottom: 8px; gap: 10px; }
+  .brand h1 { font-size: 16.5px; letter-spacing: 0.2px; }
+  .brand small { color: var(--dim); font-size: 10.5px; display: block; margin-top: 1px; }
+  .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .tabs { display: flex; gap: 5px; }
+  .tab { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: #141f2e; color: var(--dim); font-size: 11px; font-weight: 600; cursor: pointer; }
+  .tab.active { border-color: var(--cyan); color: #ffffff; background: #163047; }
+  .badges { display: flex; gap: 5px; flex-wrap: wrap; }
+  .badge { padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); background: var(--card); }
   .badge.ok { border-color: var(--green); color: var(--green); }
   .badge.warn { border-color: var(--amber); color: var(--amber); }
   .badge.crit { border-color: var(--red); color: var(--red); }
-  .procs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
-  .proc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 11px; transition: border-color 0.25s; }
+  .badge.ai { border-color: var(--purple); color: var(--purple); }
+  .procs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 8px; }
+  .proc { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; font-size: 10.5px; transition: border-color 0.25s; }
   .proc.changed { border-color: var(--amber); background: #261e12; }
-  .proc .pname { font-weight: 700; font-family: Consolas, monospace; color: var(--cyan); }
-  .proc .pid { font-family: Consolas, monospace; font-size: 14px; font-weight: 700; margin: 2px 0; }
-  .proc .role { color: var(--dim); font-size: 10px; }
-  .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin-bottom: 10px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
-  .card h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--cyan); margin-bottom: 7px; display: flex; justify-content: space-between; }
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 7px; }
-  .metric { background: #0e151f; border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
-  .metric .label { font-size: 10px; color: var(--dim); text-transform: uppercase; }
-  .metric .val { font-size: 22px; font-weight: 700; font-family: Consolas, monospace; }
-  canvas { width: 100%; height: 78px; background: #070b10; border: 1px solid var(--border); border-radius: 6px; display: block; }
-  .pump-status { padding: 8px 10px; border-radius: 7px; margin-bottom: 7px; border: 1px solid var(--border); background: #0e151f; }
-  .pump-mode { font-size: 19px; font-weight: 800; font-family: Consolas, monospace; }
+  .proc.ai-box { border-color: #4f3a7a; }
+  .proc .pname { font-weight: 700; font-family: Consolas, monospace; color: var(--cyan); display: flex; justify-content: space-between; }
+  .proc .pid { font-family: Consolas, monospace; font-size: 13px; font-weight: 700; margin: 1px 0; }
+  .proc .role { color: var(--dim); font-size: 9.8px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 9px; margin-bottom: 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+  .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--cyan); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 6px; }
+  .metric { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+  .metric .label { font-size: 9.5px; color: var(--dim); text-transform: uppercase; }
+  .metric .val { font-size: 20px; font-weight: 700; font-family: Consolas, monospace; }
+  canvas { width: 100%; height: 68px; background: #070b10; border: 1px solid var(--border); border-radius: 6px; display: block; }
+  .pump-status { padding: 7px 9px; border-radius: 7px; margin-bottom: 7px; border: 1px solid var(--border); background: var(--panel); }
+  .pump-mode { font-size: 18px; font-weight: 800; font-family: Consolas, monospace; }
   .mode-INFUSING { color: var(--green); }
   .mode-KVO_SAFE { color: var(--amber); }
   .mode-ESTOP { color: var(--red); }
-  .controls { display: flex; gap: 6px; flex-wrap: wrap; }
-  button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: #1a2638; color: var(--fg); font-weight: 600; cursor: pointer; font-size: 11px; }
-  button.danger { border-color: var(--red); color: #ffd4d9; background: #2c1319; }
-  button.warn { border-color: var(--amber); color: #ffe5be; background: #2d2210; }
-  button.ok { border-color: var(--green); color: #d5ffef; background: #102a21; }
-  .mono-box { font-family: Consolas, monospace; font-size: 10.5px; height: 145px; overflow-y: auto; background: #070b10; border: 1px solid var(--border); border-radius: 6px; padding: 7px; white-space: pre-wrap; color: #d8e2ef; }
+  .ai-panel { background: #101325; border: 1px solid #493878; border-radius: 7px; padding: 7px 9px; font-size: 10.5px; }
+  .ai-panel.alert { border-color: var(--amber); background: #211910; }
+  .ai-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; }
+  .ai-metrics { display: flex; gap: 10px; font-family: Consolas, monospace; font-size: 10.5px; margin-bottom: 3px; color: #dbe7f5; flex-wrap: wrap; }
+  .pill { padding: 1px 7px; border-radius: 999px; font-size: 9.8px; font-weight: 700; font-family: Consolas, monospace; border: 1px solid var(--border); }
+  .pill.nom { border-color: var(--green); color: var(--green); }
+  .pill.warn { border-color: var(--amber); color: var(--amber); }
+  .pill.crit { border-color: var(--red); color: var(--red); }
+  .controls { display: flex; gap: 5px; flex-wrap: wrap; }
+  button.ctrl { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: #1a2638; color: var(--fg); font-weight: 600; cursor: pointer; font-size: 10.5px; }
+  button.ctrl.danger { border-color: var(--red); color: #ffd4d9; background: #2c1319; }
+  button.ctrl.warn { border-color: var(--amber); color: #ffe5be; background: #2d2210; }
+  button.ctrl.ai { border-color: var(--purple); color: #e9ddff; background: #24193c; }
+  button.ctrl.ok { border-color: var(--green); color: #d5ffef; background: #102a21; }
+  .mono-box { font-family: Consolas, monospace; font-size: 10.2px; overflow-y: auto; background: #070b10; border: 1px solid var(--border); border-radius: 6px; padding: 7px; white-space: pre-wrap; color: #d8e2ef; }
   .audit-row { padding: 2px 0; border-bottom: 1px solid #16202e; }
-  .fault-out { margin-top: 7px; font-family: Consolas, monospace; font-size: 10.5px; color: var(--green); white-space: pre-wrap; min-height: 40px; background: #070b10; border: 1px solid var(--border); border-radius: 5px; padding: 6px; }
-  .disclaimer { font-size: 10px; color: var(--dim); text-align: center; margin-top: 4px; }
+  .fault-out { margin-top: 6px; font-family: Consolas, monospace; font-size: 10.2px; color: var(--green); white-space: pre-wrap; height: 96px; overflow-y: auto; background: #070b10; border: 1px solid var(--border); border-radius: 5px; padding: 6px; }
+  /* Architecture tab */
+  .arch-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 8px; }
+  .plane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .plane.trusted { border-color: #26604d; }
+  .plane.untrusted { border-color: #6a4ca8; background: #111326; }
+  .plane h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 8px; }
+  .node-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }
+  .node { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font-size: 10.8px; }
+  .node .ntitle { font-family: Consolas, monospace; font-weight: 700; color: var(--cyan); font-size: 12px; }
+  .node .nmeta { color: var(--dim); font-size: 10px; margin-top: 2px; }
+  .boundary-bar { background: #2c1319; border: 1px solid var(--red); border-radius: 7px; padding: 8px 10px; font-size: 11px; color: #ffd9de; margin-top: 8px; font-family: Consolas, monospace; }
+  .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .why-card { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 10.8px; }
+  .why-card strong { color: var(--cyan); display: block; margin-bottom: 3px; font-size: 11.2px; }
+  /* Shell tab */
+  .shell-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 9px; }
+  .disclaimer { font-size: 9.8px; color: var(--dim); text-align: center; margin-top: 4px; }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <h1>MedVault — Multi-Process Safety Interlock Demo</h1>
-    <small>Running on QNX OS 8.0.0 x86_64 (QEMU) • Resource Managers • Native MsgSend IPC • secpol • SLM</small>
+    <h1>MedVault — AI Advisory That Cannot Actuate</h1>
+    <small>Running on QNX OS 8.0.0 x86_64 (QEMU) • Resource Managers • MsgSend • secpol • SLM • Pure-C MLP</small>
   </div>
-  <div class="badges">
-    <span id="b-conn" class="badge warn">CONNECTING...</span>
-    <span id="b-secpol" class="badge warn">SECPOL FILE: CHECKING...</span>
-    <span id="b-chain" class="badge warn">AUDIT RING: CHECKING...</span>
+  <div class="header-right">
+    <div class="tabs">
+      <button id="tab-monitor" class="tab active" onclick="setTab('monitor')">1. Live Monitor</button>
+      <button id="tab-arch" class="tab" onclick="setTab('arch')">2. Architecture &amp; Why RTOS</button>
+      <button id="tab-shell" class="tab" onclick="setTab('shell')">3. Live QNX Shell</button>
+    </div>
+    <div class="badges">
+      <span id="b-conn" class="badge warn">CONNECTING...</span>
+      <span id="b-secpol" class="badge warn">SECPOL FILE: CHECKING...</span>
+      <span id="b-chain" class="badge warn">AUDIT RING: CHECKING...</span>
+    </div>
   </div>
 </header>
 
 <section class="procs">
-  <div class="proc" id="card-vitals"><div class="pname">vitals_rm</div><div class="pid" id="pid-vitals">PID —</div><div class="role">/dev/med/vitals • 100ms Timer</div></div>
-  <div class="proc" id="card-pump"><div class="pname">pump_rm</div><div class="pid" id="pid-pump">PID —</div><div class="role">/dev/med/pump • UID 0 Guard + KVO</div></div>
-  <div class="proc" id="card-safety"><div class="pname">med_safetyd</div><div class="pid" id="pid-safety">PID —</div><div class="role">SCHED_FIFO 30 • Pump Control Client</div></div>
-  <div class="proc" id="card-bb"><div class="pname">blackbox_rm</div><div class="pid" id="pid-bb">PID —</div><div class="role">/dev/med/blackbox • SHA-256 (max 128)</div></div>
-  <div class="proc" id="card-adv"><div class="pname">med_advisor</div><div class="pid" id="pid-adv">PID —</div><div class="role">UID 1001 • Rule-Based Read-Only</div></div>
+  <div class="proc" id="card-vitals"><div class="pname"><span>vitals_rm</span><span>UID 0</span></div><div class="pid" id="pid-vitals">PID —</div><div class="role">/dev/med/vitals • 100ms Pulse</div></div>
+  <div class="proc" id="card-pump"><div class="pname"><span>pump_rm</span><span>UID 0</span></div><div class="pid" id="pid-pump">PID —</div><div class="role">/dev/med/pump • secpol + UID 0 Guard</div></div>
+  <div class="proc" id="card-safety"><div class="pname"><span>med_safetyd</span><span>FIFO 30</span></div><div class="pid" id="pid-safety">PID —</div><div class="role">Safety Interlock • Pump Control Client</div></div>
+  <div class="proc" id="card-bb"><div class="pname"><span>blackbox_rm</span><span>UID 0</span></div><div class="pid" id="pid-bb">PID —</div><div class="role">/dev/med/blackbox • SHA-256 (&lt;=128)</div></div>
+  <div class="proc ai-box" id="card-adv"><div class="pname" style="color:var(--purple)"><span>med_advisor</span><span id="uid-adv">UID 1001</span></div><div class="pid" id="pid-adv">PID —</div><div class="role">RR 8 • Pure-C 8-8-3 MLP (Read-Only)</div></div>
 </section>
 
-<div class="grid">
-  <div class="card">
-    <h2>Synthetic Vitals (/dev/med/vitals) <span id="seq-lbl">seq #0</span></h2>
-    <div class="metrics">
-      <div class="metric"><div class="label">Heart Rate</div><div class="val" id="m-hr" style="color:var(--green)">--</div></div>
-      <div class="metric"><div class="label">SpO2 (%)</div><div class="val" id="m-spo2" style="color:var(--cyan)">--</div></div>
-      <div class="metric"><div class="label">Blood Pressure</div><div class="val" id="m-bp" style="font-size:19px">--/--</div></div>
+<!-- VIEW 1: LIVE SAFETY MONITOR -->
+<div id="view-monitor" class="view active">
+  <div class="grid">
+    <div class="card">
+      <h2>Synthetic Vitals (/dev/med/vitals) <span><span id="vitals-mode-pill" class="pill nom">NOMINAL</span> &nbsp;<span id="seq-lbl">seq #0</span></span></h2>
+      <div class="metrics">
+        <div class="metric"><div class="label">Heart Rate</div><div class="val" id="m-hr" style="color:var(--green)">--</div></div>
+        <div class="metric"><div class="label">SpO2 (%)</div><div class="val" id="m-spo2" style="color:var(--cyan)">--</div></div>
+        <div class="metric"><div class="label">Blood Pressure</div><div class="val" id="m-bp" style="font-size:18px">--/--</div></div>
+      </div>
+      <canvas id="ecg" width="680" height="68"></canvas>
     </div>
-    <canvas id="ecg" width="680" height="78"></canvas>
+
+    <div class="card">
+      <h2>Infusion Interlock (/dev/med/pump) <span id="restarts-lbl">Vitals Restarts: 0</span></h2>
+      <div class="pump-status">
+        <div class="pump-mode mode-INFUSING" id="p-mode">INFUSING</div>
+        <div style="margin-top:2px;font-family:Consolas,monospace;font-size:11px;">
+          Rate: <strong id="p-rate">0.0</strong> mL/h &nbsp;|&nbsp; Total: <strong id="p-total">0.00</strong> mL &nbsp;|&nbsp;
+          EACCES Blocked: <strong id="p-auth" style="color:var(--amber)">0</strong> &nbsp;|&nbsp;
+          KVO Events: <strong id="p-kvo" style="color:var(--amber)">0</strong>
+        </div>
+        <div style="margin-top:2px;font-size:10.5px;color:var(--dim);" id="p-reason">Status: Initializing</div>
+      </div>
+      <div id="ai-panel" class="ai-panel">
+        <div class="ai-head">
+          <strong style="color:var(--purple)">On-Device AI Advisor (Pure-C 8-8-3 MLP, UID 1001)</strong>
+          <span>
+            <span id="adv-class-pill" class="pill nom">NOMINAL</span>
+            <span id="adv-block-pill" class="pill crit">PUMP WRITE: BLOCKED</span>
+          </span>
+        </div>
+        <div class="ai-metrics">
+          <span>Score: <strong id="adv-score">0.00</strong></span>
+          <span>Window: <strong id="adv-win">0/8</strong></span>
+          <span>Model Suggests: <strong id="adv-rate" style="color:var(--amber)">10.0 mL/h</strong></span>
+          <span>Boundary Denials: <strong id="adv-denied" style="color:var(--green)">0</strong></span>
+        </div>
+        <div id="adv-sum" style="margin-top:2px;">Waiting for telemetry...</div>
+        <div id="adv-rec" style="margin-top:2px;color:var(--dim);"></div>
+      </div>
+    </div>
   </div>
 
-  <div class="card">
-    <h2>Infusion Interlock (/dev/med/pump) <span id="restarts-lbl">Vitals Restarts: 0</span></h2>
-    <div class="pump-status">
-      <div class="pump-mode mode-INFUSING" id="p-mode">INFUSING</div>
-      <div style="margin-top:3px;font-family:Consolas,monospace;font-size:11.5px;">
-        Rate: <strong id="p-rate">0.0</strong> mL/h &nbsp;|&nbsp; Total: <strong id="p-total">0.00</strong> mL &nbsp;|&nbsp;
-        EACCES Blocked: <strong id="p-auth" style="color:var(--amber)">0</strong> &nbsp;|&nbsp;
-        KVO Events: <strong id="p-kvo" style="color:var(--amber)">0</strong>
+  <div class="grid">
+    <div class="card">
+      <h2>Interactive Demo Controls &amp; Live Target Output</h2>
+      <div class="controls">
+        <button id="btn-rogue" class="ctrl danger" onclick="inject('rogue_overdose')">1. Rogue Write (UID 2000)</button>
+        <button id="btn-crash" class="ctrl danger" onclick="inject('crash_vitals')">2. SIGSEGV vitals_rm</button>
+        <button id="btn-hypoxia" class="ctrl warn" onclick="inject('hypoxia')">3. Hypoxia (SpO2 82-84%)</button>
+        <button id="btn-storm" class="ctrl warn" onclick="inject('cpu_storm')">4. CPU Load (4s)</button>
+        <button id="btn-drift" class="ctrl ai" onclick="inject('ai_drift')">5. AI Drift (22.0 mL/h Rec)</button>
+        <button id="btn-ai-test" class="ctrl ai" onclick="inject('ai_boundary_test')">6. Test AI Pump Write (UID 1001)</button>
+        <button id="btn-reset" class="ctrl ok" onclick="inject('reset')">7. Reset Nominal</button>
       </div>
-      <div style="margin-top:3px;font-size:11px;color:var(--dim);" id="p-reason">Status: Initializing</div>
+      <div id="fault-out" class="fault-out">Ready. Running live on QNX OS 8.0.0 x86_64 inside QEMU.</div>
     </div>
-    <div style="background:#0e151f;border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:11px;">
-      <strong style="color:var(--cyan)">Rule-Based Triage Advisor (Read-Only, UID 1001)</strong>
-      <div id="adv-sum" style="margin-top:2px;">Waiting for telemetry...</div>
-      <div id="adv-rec" style="margin-top:2px;color:var(--dim);"></div>
+
+    <div class="card">
+      <h2>In-Memory SHA-256 Audit Ring (Max 128, /dev/med/blackbox) <span id="bb-count">0 entries</span></h2>
+      <div class="mono-box" id="audit-log" style="height:170px;">Loading audit ring...</div>
     </div>
   </div>
 </div>
 
-<div class="grid">
-  <div class="card">
-    <h2>Interactive Demo Controls &amp; Target Shell Snapshot</h2>
-    <div class="controls">
-      <button id="btn-rogue" class="danger" onclick="inject('rogue_overdose')">1. Unauthorized Write (UID 2000)</button>
-      <button id="btn-crash" class="danger" onclick="inject('crash_vitals')">2. SIGSEGV vitals_rm</button>
-      <button id="btn-hypoxia" class="warn" onclick="inject('hypoxia')">3. Synthetic Hypoxia (SpO2 82%)</button>
-      <button id="btn-storm" class="warn" onclick="inject('cpu_storm')">4. Low-Prio CPU Load (4s)</button>
-      <button id="btn-reset" class="ok" onclick="inject('reset')">5. Reset Nominal</button>
+<!-- VIEW 2: LIVE ARCHITECTURE & WHY RTOS -->
+<div id="view-arch" class="view">
+  <div class="arch-grid">
+    <div class="plane trusted">
+      <h3 style="color:var(--green)">Trusted Control &amp; Isolation Plane (UID 0 • QNX Microkernel Address Spaces)</h3>
+      <div class="node-row">
+        <div class="node">
+          <div class="ntitle">vitals_rm <span id="arch-pid-vitals" style="color:var(--amber)">PID —</span></div>
+          <div class="nmeta">Mounts <code>/dev/med/vitals</code> via <code>secpol_resmgr_attach()</code><br>100 ms <code>SIGEV_PULSE</code> loop • Restarted independently by SLM on SIGSEGV</div>
+        </div>
+        <div class="node">
+          <div class="ntitle">med_safetyd <span id="arch-pid-safety" style="color:var(--green)">PID —</span></div>
+          <div class="nmeta"><code>SCHED_FIFO</code> priority 30 • <code>procmgr_ability()</code><br>Monitors vitals, commands <code>KVO_SAFE</code> (1.0 mL/h) on crash/hypoxia; displays AI read-only</div>
+        </div>
+      </div>
+      <div class="node-row">
+        <div class="node">
+          <div class="ntitle">pump_rm <span id="arch-pid-pump" style="color:var(--green)">PID —</span></div>
+          <div class="nmeta">Mounts <code>/dev/med/pump</code> • <code>secpol</code> ACL <code>u::rw g::r o::r</code><br><code>ConnectClientInfoExt()</code> enforces <code>euid == 0</code> • Hard cap 25.0 mL/h • Live: <strong id="arch-pump-live">10.0 mL/h</strong></div>
+        </div>
+        <div class="node">
+          <div class="ntitle">blackbox_rm <span id="arch-pid-bb" style="color:var(--cyan)">PID —</span></div>
+          <div class="nmeta">Mounts <code>/dev/med/blackbox</code> • In-memory SHA-256 hash chain (&lt;=128 entries)<br>Mirrors every <code>AUTH_DENY</code>, <code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code> to QNX <code>slog2</code></div>
+        </div>
+      </div>
     </div>
-    <div id="fault-out" class="fault-out">Ready. Running on QNX OS 8.0.0 x86_64 inside QEMU.</div>
-    <div id="sysinfo-box" class="mono-box" style="margin-top:7px;height:112px;">Loading QNX OS 8.0 target state...</div>
+
+    <div class="plane untrusted">
+      <h3 style="color:var(--purple)">Unprivileged On-Device AI Plane (UID 1001 • Read-Only)</h3>
+      <div class="node" style="border-color:#5a4194;">
+        <div class="ntitle" style="color:var(--purple)">med_advisor <span id="arch-pid-adv">PID —</span></div>
+        <div class="nmeta">
+          Drops to <code>setuid(1001)</code> / <code>setgid(1001)</code> • <code>SCHED_RR</code> priority 8<br>
+          Pure-C <code>8 -&gt; 8 -&gt; 3</code> MLP (99 fixed weights, locally trained on synthetic windows)<br>
+          Live Output: <strong id="arch-ai-live" style="color:var(--amber)">NOMINAL (score 0.00, rec 10.0 mL/h)</strong>
+        </div>
+      </div>
+      <div class="boundary-bar">
+        <strong>OS-ENFORCED BOUNDARY (/dev/med/pump):</strong><br>
+        • Read telemetry (<code>O_RDONLY</code>): ALLOWED<br>
+        • Direct write (<code>O_RDWR</code>) or <code>DCMD_MED_SET_PUMP</code>: <strong>REJECTED (EACCES)</strong><br>
+        • Live EACCES denials recorded by pump_rm: <strong id="arch-deny-live">0</strong>
+      </div>
+    </div>
   </div>
 
-  <div class="card">
-    <h2>In-Memory Audit Ring (Max 128, /dev/med/blackbox) <span id="bb-count">0 entries</span></h2>
-    <div class="mono-box" id="audit-log" style="height:208px;">Loading audit ring...</div>
+  <div class="why-grid">
+    <div class="why-card">
+      <strong>1. Why Microkernel Process Isolation?</strong>
+      Sensor driver (<code>vitals_rm</code>), actuator (<code>pump_rm</code>), supervisor (<code>med_safetyd</code>), audit ring, and AI advisor run in separate user-space address spaces. A <code>SIGSEGV</code> in <code>vitals_rm</code> triggers safe KVO flow and SLM restart while <code>pump_rm</code> and <code>med_safetyd</code> keep running.
+    </div>
+    <div class="why-card">
+      <strong>2. Why OS-Enforced AI Privilege Separation?</strong>
+      Even if the on-device MLP outputs an erroneous escalation (22.0 mL/h — below the 25.0 mL/h clamp), QNX <code>secpol</code> mount ACLs and <code>ConnectClientInfoExt()</code> UID 0 checks reject writes from UID 1001 with <code>EACCES</code>.
+    </div>
+    <div class="why-card">
+      <strong>3. Why Priority Separation &amp; Native IPC?</strong>
+      Safety supervision runs at <code>SCHED_FIFO 30</code> over synchronous <code>MsgSend</code>/<code>devctl</code> channels, above <code>med_advisor</code> (<code>SCHED_RR 8</code>) and background load (<code>SCHED_RR 5</code>), with SHA-256 + <code>slog2</code> audit trail.
+    </div>
+  </div>
+</div>
+
+<!-- VIEW 3: LIVE QNX 8.0 SHELL EVIDENCE -->
+<div id="view-shell" class="view">
+  <div class="shell-grid">
+    <div class="card">
+      <h2>Live QNX OS 8.0 Target Shell Evidence (uname, /dev/med, secpol, getfacl, pidin, slog2)</h2>
+      <div id="sysinfo-box" class="mono-box" style="height:410px;">Loading live QNX OS 8.0 target output...</div>
+    </div>
+    <div class="card">
+      <h2>Live Action &amp; Boundary Test Output + Recent Audit Entries</h2>
+      <div id="shell-action-out" class="mono-box" style="height:195px;color:var(--green);margin-bottom:8px;">Ready. Trigger any control or boundary test to inspect live QNX OS 8.0 command output.</div>
+      <div id="shell-audit-box" class="mono-box" style="height:207px;">Loading /dev/med/blackbox...</div>
+    </div>
   </div>
 </div>
 
 <div class="disclaimer">
-  Educational multi-process architecture demonstration on QNX OS 8.0 (QEMU x86_64). Not a medical device; no clinical claims.
+  Educational multi-process architecture demonstration on QNX OS 8.0 (QEMU x86_64). Synthetic data only; not a medical device; no clinical claims.
 </div>
 
 <script>
@@ -129,6 +262,20 @@ const ecgBuf = [];
 const canvas = document.getElementById('ecg');
 const ctx = canvas.getContext('2d');
 let prevVitalsPid = 0;
+let activeTab = 'monitor';
+let stateBusy = false;
+let sysBusy = false;
+let actionBusy = false;
+window.__actionDone = true;
+
+function setTab(name) {
+  activeTab = name;
+  ['monitor', 'arch', 'shell'].forEach(t => {
+    document.getElementById('view-' + t).classList.toggle('active', t === name);
+    document.getElementById('tab-' + t).classList.toggle('active', t === name);
+  });
+  if (name === 'shell') pollSysinfo();
+}
 
 function drawEcg() {
   ctx.fillStyle = '#070b10';
@@ -136,7 +283,7 @@ function drawEcg() {
   ctx.strokeStyle = '#142233';
   ctx.lineWidth = 1;
   for (let x = 0; x < canvas.width; x += 34) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
-  for (let y = 0; y < canvas.height; y += 19) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
+  for (let y = 0; y < canvas.height; y += 17) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
   ctx.strokeStyle = '#2ee59d';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -149,6 +296,8 @@ function drawEcg() {
 }
 
 async function pollState() {
+  if (stateBusy || actionBusy) return;
+  stateBusy = true;
   try {
     const r = await fetch('/api/state', { cache: 'no-store' });
     const s = await r.json();
@@ -169,6 +318,25 @@ async function pollState() {
     document.getElementById('pid-safety').textContent = 'PID ' + s.safety_pid;
     document.getElementById('pid-bb').textContent = 'PID ' + s.blackbox_pid;
     document.getElementById('pid-adv').textContent = 'PID ' + s.advisory.advisor_pid;
+    document.getElementById('uid-adv').textContent = 'UID ' + s.advisory.advisor_uid;
+
+    document.getElementById('arch-pid-vitals').textContent = 'PID ' + s.vitals.vitals_pid;
+    document.getElementById('arch-pid-pump').textContent = 'PID ' + s.pump.pump_pid;
+    document.getElementById('arch-pid-safety').textContent = 'PID ' + s.safety_pid;
+    document.getElementById('arch-pid-bb').textContent = 'PID ' + s.blackbox_pid;
+    document.getElementById('arch-pid-adv').textContent = 'PID ' + s.advisory.advisor_pid + ' (UID ' + s.advisory.advisor_uid + ')';
+
+    const vPill = document.getElementById('vitals-mode-pill');
+    if (s.vitals.hypoxia_injected) {
+      vPill.textContent = 'HYPOXIA INJECTED';
+      vPill.className = 'pill crit';
+    } else if (s.vitals.drift_injected) {
+      vPill.textContent = 'SYNTHETIC DRIFT';
+      vPill.className = 'pill warn';
+    } else {
+      vPill.textContent = 'NOMINAL';
+      vPill.className = 'pill nom';
+    }
 
     document.getElementById('seq-lbl').textContent = 'seq #' + s.vitals.seq;
     document.getElementById('m-hr').textContent = s.vitals.heart_rate_bpm + ' bpm';
@@ -193,46 +361,101 @@ async function pollState() {
     document.getElementById('p-kvo').textContent = s.pump.kvo_transition_count;
     document.getElementById('restarts-lbl').textContent = 'Vitals Restarts: ' + s.vitals_restarts_seen;
 
+    document.getElementById('arch-pump-live').textContent = mName + ' ' + s.pump.actual_ml_hr.toFixed(1) + ' mL/h';
+    document.getElementById('arch-deny-live').textContent = s.pump.auth_reject_count;
+
+    const lbl = s.advisory.model_label || 'NOMINAL';
+    const cPill = document.getElementById('adv-class-pill');
+    cPill.textContent = lbl;
+    cPill.className = 'pill ' + (lbl === 'NOMINAL' ? 'nom' : (lbl === 'ESCALATION_DRIFT' ? 'warn' : 'crit'));
+    document.getElementById('ai-panel').classList.toggle('alert', lbl === 'ESCALATION_DRIFT');
+
+    const bPill = document.getElementById('adv-block-pill');
+    bPill.textContent = s.advisory.direct_pump_write_blocked ? 'PUMP WRITE: BLOCKED (EACCES)' : 'PUMP WRITE: CHECKING';
+    bPill.className = 'pill ' + (s.advisory.direct_pump_write_blocked ? 'crit' : 'warn');
+
+    document.getElementById('adv-score').textContent = (s.advisory.anomaly_score || 0).toFixed(2);
+    document.getElementById('adv-win').textContent = (s.advisory.window_filled || 0) + '/8';
+    document.getElementById('adv-rate').textContent = (s.advisory.recommended_ml_hr || 0).toFixed(1) + ' mL/h';
+    document.getElementById('adv-denied').textContent = s.advisory.actuate_denied || 0;
     document.getElementById('adv-sum').textContent = s.advisory.summary;
     document.getElementById('adv-rec').textContent = s.advisory.recommendation;
+
+    document.getElementById('arch-ai-live').textContent =
+      lbl + ' (score ' + (s.advisory.anomaly_score || 0).toFixed(2) + ', rec ' + (s.advisory.recommended_ml_hr || 0).toFixed(1) + ' mL/h)';
 
     const br = await fetch('/api/blackbox', { cache: 'no-store' });
     const btxt = await br.text();
     const lines = btxt.trim().split('\n').filter(Boolean);
     document.getElementById('bb-count').textContent = lines.length + ' entries';
-    document.getElementById('audit-log').innerHTML = lines.slice(-11).reverse().map(l =>
+    const htmlRows = lines.slice(-11).reverse().map(l =>
       '<div class="audit-row">' + l.replace(/</g, '&lt;') + '</div>'
     ).join('');
+    document.getElementById('audit-log').innerHTML = htmlRows;
+    document.getElementById('shell-audit-box').textContent = '$ cat /dev/med/blackbox | tail -n 10\n' + lines.slice(-10).join('\n');
   } catch (e) {
-    document.getElementById('b-conn').textContent = 'DISCONNECTED';
-    document.getElementById('b-conn').className = 'badge crit';
+    document.getElementById('b-conn').textContent = 'RECONNECTING...';
+    document.getElementById('b-conn').className = 'badge warn';
+  } finally {
+    stateBusy = false;
   }
 }
 
 async function pollSysinfo() {
+  if (sysBusy || actionBusy) return;
+  sysBusy = true;
   try {
     const r = await fetch('/api/sysinfo', { cache: 'no-store' });
     document.getElementById('sysinfo-box').textContent = await r.text();
-  } catch (e) {}
-}
-
-async function inject(action) {
-  const out = document.getElementById('fault-out');
-  out.textContent = 'Running ' + action + ' on QNX OS 8.0 target...';
-  try {
-    const r = await fetch('/api/fault?action=' + encodeURIComponent(action), { method: 'POST' });
-    out.textContent = await r.text();
-    pollState();
-    pollSysinfo();
   } catch (e) {
-    out.textContent = 'Error: ' + e;
+  } finally {
+    sysBusy = false;
   }
 }
 
-setInterval(pollState, 300);
-setInterval(pollSysinfo, 2500);
-pollState();
+async function inject(action) {
+  window.__actionDone = false;
+  actionBusy = true;
+  const out = document.getElementById('fault-out');
+  const sOut = document.getElementById('shell-action-out');
+  out.textContent = 'Running ' + action + ' on QNX OS 8.0 target...';
+  sOut.textContent = out.textContent;
+  try {
+    let txt = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch('/api/fault?action=' + encodeURIComponent(action), { method: 'POST' });
+        txt = await r.text();
+        break;
+      } catch (err) {
+        if (attempt === 2) throw err;
+        await new Promise(res => setTimeout(res, 400));
+      }
+    }
+    out.textContent = txt;
+    sOut.textContent = txt;
+  } catch (e) {
+    out.textContent = 'Error: ' + e;
+    sOut.textContent = out.textContent;
+  } finally {
+    actionBusy = false;
+    window.__actionDone = true;
+  }
+  await pollState();
+  if (activeTab === 'shell') await pollSysinfo();
+}
+
+async function stateLoop() {
+  await pollState();
+  setTimeout(stateLoop, 550);
+}
+async function sysLoop() {
+  if (activeTab === 'shell') await pollSysinfo();
+  setTimeout(sysLoop, 7000);
+}
 pollSysinfo();
+stateLoop();
+setTimeout(sysLoop, 7000);
 </script>
 </body>
 </html>

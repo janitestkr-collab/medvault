@@ -163,7 +163,7 @@ static void *watchdog_thread(void *arg) {
             }
         }
 
-        /* 4. Query read-only rule-based advisor via native QNX MsgSend() */
+        /* 4. Query read-only on-device AI advisor via native QNX MsgSend() (display only; never actuates pump) */
         med_advisory_t adv;
         memset(&adv, 0, sizeof(adv));
         if (g_advisor_coid < 0) g_advisor_coid = name_open(MED_NAME_ADVISOR, 0);
@@ -240,6 +240,7 @@ int main(void) {
             if (vfd >= 0) {
                 int32_t z = 0;
                 devctl(vfd, DCMD_MED_SET_HYPOXIA, &z, sizeof(z), NULL);
+                devctl(vfd, DCMD_MED_SET_DRIFT, &z, sizeof(z), NULL);
                 close(vfd);
             }
             command_pump(PUMP_MODE_INFUSING, MED_PUMP_DEFAULT_ML_HR, "Operator reset to nominal infusion");

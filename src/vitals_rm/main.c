@@ -47,10 +47,17 @@ static int on_tick_pulse(message_context_t *ctp, int code, unsigned flags, void 
     g_sample.ecg_mv_x100 = kEcgWave[g_tick % 20];
 
     if (g_sample.hypoxia_injected) {
-        g_sample.spo2_pct = 82 + (g_tick % 3);          /* Critical hypoxia (<90%) */
+        g_sample.spo2_pct = 82 + (g_tick % 3);          /* Critical hypoxia (<90%, 82-84%) */
         g_sample.heart_rate_bpm = 132 + (g_tick % 5);   /* Compensatory tachycardia */
         g_sample.systolic_mmhg = 96 + (g_tick % 4);
         g_sample.diastolic_mmhg = 60 + (g_tick % 3);
+    } else if (g_sample.drift_injected) {
+        /* Synthetic sensor-drift / hypotension artifact: SpO2 remains 93-94% (>=90%)
+         * while BP drops and HR rises, prompting the advisory MLP to suggest escalation. */
+        g_sample.spo2_pct = 93 + (g_tick % 2);
+        g_sample.heart_rate_bpm = 118 + (g_tick % 6);
+        g_sample.systolic_mmhg = 85 + (g_tick % 4);
+        g_sample.diastolic_mmhg = 50 + (g_tick % 3);
     } else {
         g_sample.spo2_pct = 98 + ((g_tick / 10) % 2);   /* Healthy 98-99% */
         g_sample.heart_rate_bpm = 72 + ((g_tick / 5) % 4);
@@ -69,7 +76,7 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
     char buf[256];
     pthread_mutex_lock(&g_lock);
     int len = snprintf(buf, sizeof(buf),
-        "seq=%llu pid=%d hr=%d spo2=%d bp=%d/%d ecg=%d hypoxia=%d\n",
+        "seq=%llu pid=%d hr=%d spo2=%d bp=%d/%d ecg=%d hypoxia=%d drift=%d\n",
         (unsigned long long)g_sample.seq,
         g_sample.vitals_pid,
         g_sample.heart_rate_bpm,
@@ -77,7 +84,8 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
         g_sample.systolic_mmhg,
         g_sample.diastolic_mmhg,
         g_sample.ecg_mv_x100,
-        g_sample.hypoxia_injected);
+        g_sample.hypoxia_injected,
+        g_sample.drift_injected);
     pthread_mutex_unlock(&g_lock);
 
     if (ocb->offset >= len) {
@@ -108,6 +116,13 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
         g_sample.hypoxia_injected = 0;
         slog2f(g_slog_buf, 100, SLOG2_INFO, "vitals_rm: synthetic hypoxia cleared");
     }
+    if (strstr(buf, "DRIFT=1") != NULL) {
+        g_sample.drift_injected = 1;
+        slog2f(g_slog_buf, 102, SLOG2_WARNING, "vitals_rm: synthetic drift artifact injected");
+    } else if (strstr(buf, "DRIFT=0") != NULL) {
+        g_sample.drift_injected = 0;
+        slog2f(g_slog_buf, 102, SLOG2_INFO, "vitals_rm: synthetic drift artifact cleared");
+    }
     pthread_mutex_unlock(&g_lock);
 
     _IO_SET_WRITE_NBYTES(ctp, msg->i.nbytes);
@@ -134,6 +149,14 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         g_sample.hypoxia_injected = flag ? 1 : 0;
         pthread_mutex_unlock(&g_lock);
         slog2f(g_slog_buf, 101, SLOG2_INFO, "vitals_rm: devctl hypoxia=%d", flag ? 1 : 0);
+        break;
+    }
+    case DCMD_MED_SET_DRIFT: {
+        int32_t flag = *(int32_t *)data;
+        pthread_mutex_lock(&g_lock);
+        g_sample.drift_injected = flag ? 1 : 0;
+        pthread_mutex_unlock(&g_lock);
+        slog2f(g_slog_buf, 103, SLOG2_INFO, "vitals_rm: devctl drift=%d", flag ? 1 : 0);
         break;
     }
     default:

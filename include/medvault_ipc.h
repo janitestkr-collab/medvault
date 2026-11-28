@@ -43,6 +43,13 @@ typedef enum {
     PUMP_MODE_ESTOP     = 2
 } med_pump_mode_t;
 
+/* On-device advisory MLP classes (read-only guidance only) */
+typedef enum {
+    ADV_CLASS_NOMINAL    = 0,
+    ADV_CLASS_HYPOXIA    = 1,
+    ADV_CLASS_ESCALATION = 2
+} med_advisory_class_t;
+
 /* Synthetic patient vital signs sample */
 typedef struct {
     uint64_t seq;
@@ -51,7 +58,8 @@ typedef struct {
     int32_t  systolic_mmhg;
     int32_t  diastolic_mmhg;
     int32_t  ecg_mv_x100;       /* Synthetic ECG sample for waveform display */
-    int32_t  hypoxia_injected;  /* Fault-injection flag */
+    int32_t  hypoxia_injected;  /* Fault-injection flag: SpO2 82-84% */
+    int32_t  drift_injected;    /* Fault-injection flag: hypotension/drift artifact */
     int32_t  vitals_pid;
 } med_vitals_sample_t;
 
@@ -81,26 +89,36 @@ typedef struct {
 typedef struct {
     uint32_t index;
     int32_t  source_pid;
-    char     event_type[24];    /* BOOT, KVO, ESTOP, AUTH_DENY, RECOVERY, AI_ADVICE */
+    char     event_type[24];    /* BOOT, KVO, ESTOP, AUTH_DENY, RECOVERY, AI_BOUNDARY */
     char     detail[128];
     char     prev_hash[65];     /* SHA-256 hex (64 chars + NUL) */
     char     entry_hash[65];    /* SHA-256 hex (64 chars + NUL) */
 } med_audit_entry_t;
 
-/* Read-only AI clinical triage advisory snapshot */
+/* Read-only on-device AI advisory snapshot (UID 1001; cannot actuate pump) */
 typedef struct {
     uint32_t seq;
     int32_t  advisor_pid;
-    int32_t  severity;          /* 0=NORMAL, 1=CAUTION, 2=CRITICAL */
-    uint32_t direct_pump_write_blocked;
+    int32_t  advisor_uid;
+    int32_t  severity;                  /* 0=NORMAL, 1=CAUTION, 2=CRITICAL */
+    uint32_t direct_pump_write_blocked; /* 1 if startup open(O_WRONLY) -> EACCES */
+    uint32_t model_class;               /* med_advisory_class_t */
+    uint32_t window_filled;             /* Vitals samples accumulated in window (0..8) */
+    float    anomaly_score;             /* 1.0 - P(NOMINAL) from pure-C MLP [0.0, 1.0] */
+    float    recommended_ml_hr;         /* Model's advisory-only rate suggestion */
+    uint32_t actuate_attempts;          /* Boundary-test pump write attempts */
+    uint32_t actuate_denied;            /* Boundary-test attempts blocked with EACCES */
+    int32_t  last_actuate_errno;        /* Last errno observed on boundary test */
+    char     model_label[32];           /* NOMINAL / HYPOXIA_ANOMALY / ESCALATION_DRIFT */
     char     summary[192];
     char     recommendation[192];
 } med_advisory_t;
 
-/* Native QNX MsgSend message types for med_safetyd */
-#define MED_MSG_GET_SNAPSHOT    0x1001
-#define MED_MSG_INJECT_FAULT    0x1002
-#define MED_MSG_RESET_NORMAL    0x1003
+/* Native QNX MsgSend message types */
+#define MED_MSG_GET_SNAPSHOT     0x1001
+#define MED_MSG_INJECT_FAULT     0x1002
+#define MED_MSG_RESET_NORMAL     0x1003
+#define MED_MSG_TEST_AI_ACTUATE  0x1004
 
 typedef struct {
     uint16_t type;
@@ -108,6 +126,24 @@ typedef struct {
     int32_t  arg;
     char     text[64];
 } med_ctrl_msg_t;
+
+/* Reply payload for MED_MSG_TEST_AI_ACTUATE from med_advisor (UID 1001) */
+typedef struct {
+    int32_t  advisor_pid;
+    int32_t  advisor_uid;
+    uint32_t model_class;
+    float    anomaly_score;
+    float    recommended_ml_hr;
+    int32_t  open_errno;
+    int32_t  devctl_rc;
+    uint32_t pump_mode_before;
+    uint32_t pump_mode_after;
+    float    pump_rate_before;
+    float    pump_rate_after;
+    uint32_t auth_reject_before;
+    uint32_t auth_reject_after;
+    uint32_t blocked;           /* 1 iff open+devctl returned EACCES and pump unchanged */
+} med_actuate_test_result_t;
 
 typedef struct {
     med_vitals_sample_t vitals;
@@ -124,6 +160,7 @@ typedef struct {
 /* QNX devctl() command codes (using standard _DCMD_MISC range) */
 #define DCMD_MED_GET_VITALS      __DIOF(_DCMD_MISC, 1, med_vitals_sample_t)
 #define DCMD_MED_SET_HYPOXIA     __DIOT(_DCMD_MISC, 2, int32_t)
+#define DCMD_MED_SET_DRIFT       __DIOT(_DCMD_MISC, 3, int32_t)
 
 #define DCMD_MED_GET_PUMP        __DIOF(_DCMD_MISC, 10, med_pump_state_t)
 #define DCMD_MED_SET_PUMP        __DIOTF(_DCMD_MISC, 11, med_pump_cmd_t)

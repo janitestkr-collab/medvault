@@ -29,7 +29,7 @@
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static med_pump_state_t g_pump;
 static slog2_buffer_t g_slog_buf = NULL;
-static uid_t g_allowed_writer_uid = 0; /* Only safety interlock UID (0 / safetyd) may write */
+static uid_t g_allowed_writer_uid = 0; /* Required effective UID (0) for pump write requests */
 
 static void audit_log(const char *ev_type, const char *detail) {
     int fd = open(MED_PATH_BLACKBOX, O_RDWR);
