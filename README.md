@@ -25,6 +25,24 @@ The application divides its responsibilities across five isolated user-space pro
 
 ---
 
+## Architectural Grounding: Simplex Architecture & Run-Time Assurance (RTA)
+
+MedVault's **"AI advisory that cannot actuate"** pattern draws directly on two established safety-critical systems references:
+
+1. **Simplex Architecture** — Lui Sha, *"Using Simplicity to Control Complexity"*, *IEEE Software*, Vol. 18, No. 4, pp. 20–28, July/August 2001, DOI: [`10.1109/MS.2001.936213`](https://doi.org/10.1109/MS.2001.936213). Simplex pairs a complex, harder-to-verify high-performance controller with a simple, dependable safety controller and a decision module that transfers control to the safety controller when a safety boundary is threatened or a fault occurs.
+2. **Run-Time Assurance (RTA)** — ASTM International **ASTM F3269-17** (*Standard Practice for Methods to Safely Bound Flight Behavior of Unmanned Aircraft Systems Containing Complex Functions*) and **ASTM F3269-21** (*Standard Practice for Methods to Safely Bound Behavior of Aircraft Systems Containing Complex Functions Using Run-Time Assurance*, ASTM Committee F38). RTA bounds an unassured or complex function (such as AI/ML) at run time with a simpler safety monitor and recovery control function.
+
+| Simplex (Sha, 2001) / RTA (ASTM F3269) Role | MedVault Component on QNX OS 8.0 | Implemented Mechanism & Scope |
+|---|---|---|
+| **Complex / Unassured Function** | `med_advisor` (UID `1001`, `SCHED_RR 8`, pure-C `8->8->3` MLP) | Runs on-device anomaly detection on synthetic vitals windows. Unlike classic Simplex—where the complex controller holds active actuation authority until switched out—MedVault applies a stricter **read-only advisory variant**: OS-level QNX `secpol` mount ACLs (`u::rw g::r o::r`) and `pump_rm`'s `ConnectClientInfoExt()` `euid == 0` guard deny actuation privilege unconditionally (`EACCES`). |
+| **Safety Monitor & Decision Logic** | `med_safetyd` (UID `0`, `SCHED_FIFO 30`) + `pump_rm` write guard | Monitors `/dev/med/vitals` over native QNX IPC (`devctl`/`MsgSend`), detects sensor-driver loss (`vitals_rm` `SIGSEGV`) or synthetic hypoxia (`SpO2 < 90%`), and commands safe fallback independently of `med_advisor`. `pump_rm` enforces caller `euid == 0` and the `25.0 mL/h` flow cap on every write. |
+| **Simple Safety / Recovery Function** | `pump_rm` `KVO_SAFE` (`1.0 mL/h`) + `slm_config.xml` | Transitions `/dev/med/pump` to the simple Keep-Vein-Open safe rate (`1.0 mL/h`) on driver crash or desaturation while QNX `slm` restarts `vitals_rm` independently. |
+| **Audit & Post-Incident Evidence** | `blackbox_rm` (`/dev/med/blackbox`, SHA-256 ring `<=128`) + `slog2` | Records `AUTH_DENY`, `FAULT_KVO`, `VITALS_PID_NEW`, and `HYPOXIA_KVO` events with hash chaining and system logging. |
+
+> **Scope & Non-Certification Note**: MedVault is an educational demonstration **inspired by** Simplex and RTA concepts. It does **not** claim compliance with or certification under ASTM F3269, IEC 62304, ISO 14971, RTCA DO-178C, or any medical/aviation standard. References above were verified from public bibliographic metadata, DOI, ASTM scope summaries, and NASA/academic publications (full paywalled ASTM F3269 clause text was not accessed).
+
+---
+
 ## On-Device AI Model Provenance (`ml/`)
 
 - **100% Synthetic Training Data**: Generated locally via `ml/generate_synthetic_vitals.py` using Python's standard library (`seed=20261128`, 900 synthetic 8-sample windows across `NOMINAL`, `HYPOXIA_ANOMALY`, and `ESCALATION_DRIFT`). Zero real patient data, zero external datasets, zero external AI APIs.
@@ -121,11 +139,11 @@ python scripts\demo-walkthrough.py --ssh-port 2222 --http-port 8080 --user root 
 - **Codelab (Official `github.com/qnx/codelabs` format)**: [`codelab/medvault-windows-qemu.md`](codelab/medvault-windows-qemu.md)
 - **Demo Video (2:44 / 164.36s, 1280×720 H.264 MP4, video-only / no music, English captions)**: [`media/medvault-live-demo.mp4`](media/medvault-live-demo.mp4) — 100% live browser captures of `http://127.0.0.1:8080` served directly by `telemetry_httpd` running on QNX OS 8.0.0 x86_64 in QEMU (no static title cards or pre-saved boot logs):
   - **0:00 – 0:20**: Problem — risk of driver crashes or errant AI recommendations sharing privilege with an infusion actuator.
-  - **0:20 – 0:46**: Architecture & Why RTOS — 5 isolated user-space processes, `secpol_resmgr_attach()`, `SCHED_FIFO` 30 vs `SCHED_RR` 8, and unprivileged UID `1001` read-only AI boundary.
+  - **0:20 – 0:46**: Architecture & Why RTOS — 5 isolated user-space processes, `secpol_resmgr_attach()`, `SCHED_FIFO` 30 vs `SCHED_RR` 8, and a read-only Simplex (Sha, IEEE Software 2001) / Run-Time Assurance (ASTM F3269) boundary around `med_advisor` (UID `1001`).
   - **0:46 – 1:16**: Live QNX Shell Evidence — `uname -a`, `/dev/med/*`, `/dev/name/local`, `/proc/boot/secpol.bin`, `getfacl /dev/med/pump` (`u::rw g::r o::r`), `pidin`, plus `rogue_overdose` (UID `2000`) rejected with `EACCES`.
   - **1:16 – 1:54**: Safe Flow During Driver Crash & Hypoxia — `slay -s SEGV vitals_rm` triggers `KVO_SAFE` (`1.0 mL/h`) and SLM restart with a new highlighted PID while `pump_rm` and `med_safetyd` keep unchanged PIDs; followed by 4s `cpu_storm` + synthetic hypoxia (`SpO2 82-84%`) and `MED_MSG_RESET_NORMAL`.
   - **1:54 – 2:28**: Core Scene — AI Advisory Boundary — synthetic drift (`SpO2 93-94%`, `BP 85-88/50-52`) causes the pure-C `8->8->3` MLP in `med_advisor` (UID `1001`) to classify `ESCALATION_DRIFT` and suggest `22.0 mL/h`; `test_ai_boundary` attempts `open(O_RDWR)` and `devctl(DCMD_MED_SET_PUMP)` -> both return `EACCES (13)`, `/dev/med/pump` stays `INFUSING 10.0 mL/h`, and `AUTH_DENY` is appended to the SHA-256 audit ring (verified in both dashboard and live QNX shell views).
-  - **2:28 – 2:44**: Significance & Takeaways — verified SHA-256 audit ring (<=128 entries), locally trained synthetic weights (zero real patient data or external AI APIs), MIT open source, educational non-medical disclaimer.
+  - **2:28 – 2:44**: Significance & Takeaways — verified SHA-256 audit ring (<=128 entries), locally trained synthetic weights (zero real patient data or external AI APIs), Simplex (Sha 2001) & RTA (ASTM F3269) inspiration (no certification claimed), MIT open source, educational non-medical disclaimer.
 
 ## AI Use (Development & Runtime Disclosure)
 
