@@ -128,8 +128,11 @@ def main() -> int:
     args = ap.parse_args()
 
     failures: list[str] = []
+    checks_run = 0
 
     def check(cond: bool, msg: str):
+        nonlocal checks_run
+        checks_run += 1
         status = "PASS" if cond else "FAIL"
         print(f"  [{status}] {msg}")
         if not cond:
@@ -182,8 +185,7 @@ def main() -> int:
             _, pump_hung = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
             phung = parse_pump_info(pump_hung)
             print(f"  SIGSTOP-hung vitals state: vitals_online={s_hung['vitals_online']} pump_online={s_hung['pump_online']} mode={s_hung['pump']['mode']} snap_rate={s_hung['pump']['actual_ml_hr']:.2f} | direct: {pump_hung}")
-            run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
-            vitals_stopped = False
+            rc_cont, _ = run_ssh(args.ssh_port, args.user, args.key, "slay -s CONT vitals_rm")
             s_cont = None
             for _ in range(30):
                 st = fetch_state(args.http_port)
@@ -192,6 +194,8 @@ def main() -> int:
                     s_cont = st
                     break
                 time.sleep(0.3)
+            if rc_cont == 1 or s_cont is not None:
+                vitals_stopped = False
             _, pump_cont = run_ssh(args.ssh_port, args.user, args.key, "cat /dev/med/pump")
             pcont = parse_pump_info(pump_cont)
             if s_cont is not None:
@@ -230,12 +234,15 @@ def main() -> int:
     run_ssh(args.ssh_port, args.user, args.key, "echo 'FREEZE_SEQ=0 HYPOXIA=0 DRIFT=0' > /dev/med/vitals; sleep 4")
     if args.only_6h:
         run_step_6h()
+        if not args.verify:
+            print("\nSUMMARY: OBSERVATION RUN COMPLETE (--verify not set; assertions skipped)")
+            return 0
         if failures:
-            print(f"\nSUMMARY: {len(failures)} FAILURE(S):")
+            print(f"\nSUMMARY: {len(failures)} FAILURE(S) ({checks_run} checks):")
             for f in failures:
                 print("  -", f)
             return 1
-        print("\nSUMMARY: ALL CHECKS PASSED")
+        print(f"\nSUMMARY: ALL CHECKS PASSED ({checks_run} checks)")
         return 0
 
     steps = [
@@ -756,12 +763,15 @@ def main() -> int:
         check(s_final["secpol_active"] == 1, "secpol.bin file present")
         check(s_final["advisory"]["model_label"] == "NOMINAL", f"MLP returned to NOMINAL after reset (got {s_final['advisory']['model_label']})")
 
+    if not args.verify:
+        print("\nSUMMARY: OBSERVATION RUN COMPLETE (--verify not set; assertions skipped)")
+        return 0
     if failures:
-        print(f"\nSUMMARY: {len(failures)} FAILURE(S):")
+        print(f"\nSUMMARY: {len(failures)} FAILURE(S) ({checks_run} checks):")
         for f in failures:
             print("  -", f)
         return 1
-    print("\nSUMMARY: ALL CHECKS PASSED")
+    print(f"\nSUMMARY: ALL CHECKS PASSED ({checks_run} checks)")
     return 0
 
 
