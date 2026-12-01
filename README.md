@@ -124,12 +124,14 @@ qnx_config\image-recipe.cmd
 ```powershell
 .\scripts\run-qemu-win.ps1 -QemuExe "D:\qnx-work\qemu\qemu-system-x86_64.exe" -VmDir "D:\qnx-work\vm-x86_64" -Accel tcg
 ```
-> **SSH Options Used on Windows 10 + QEMU 11 TCG**: The recorded Windows 10 setup passed `-o Ciphers=aes128-ctr -o MACs=hmac-sha2-256` to `ssh` and `scp`.
+Keep the QEMU console window open until it prints `Startup complete`, then run the SSH/SCP deployment commands below from a second PowerShell terminal.
+
+> **SSH Options Used on Windows 10 + QEMU 11 TCG**: Because QEMU user-mode `hostfwd` accepts local TCP connections before guest `sshd` finishes starting, pass `-o UserKnownHostsFile=NUL -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o Ciphers=aes128-ctr -o MACs=hmac-sha2-256` to `ssh` and `scp`. If the first SSH command exits with `Connection timed out during banner exchange`, wait a few seconds and retry the same command.
 
 ### 4. Deploy & Start Under QNX SLM
 Copy the locally built binaries plus `slm` and `libexpat.so.2` from your own QNX SDP 8.0 installation (`%QNX_TARGET%\x86_64\...`):
 ```powershell
-$sshOpts = @("-i","D:\qnx-work\ssh\id_qnx","-o","StrictHostKeyChecking=no","-o","Ciphers=aes128-ctr","-o","MACs=hmac-sha2-256")
+$sshOpts = @("-i","D:\qnx-work\ssh\id_qnx","-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=NUL","-o","BatchMode=yes","-o","ConnectTimeout=5","-o","ServerAliveInterval=5","-o","ServerAliveCountMax=3","-o","Ciphers=aes128-ctr","-o","MACs=hmac-sha2-256")
 ssh -p 2222 @sshOpts root@127.0.0.1 "mkdir -p /data/medvault/bin /data/medvault/lib /data/medvault/etc /data/medvault/web"
 scp -P 2222 @sshOpts build\vitals_rm build\pump_rm build\blackbox_rm build\med_safetyd build\med_advisor build\telemetry_httpd build\rogue_overdose build\cpu_storm build\test_ai_boundary D:\qnx800\target\qnx\x86_64\usr\sbin\slm root@127.0.0.1:/data/medvault/bin/
 scp -P 2222 @sshOpts D:\qnx800\target\qnx\x86_64\usr\lib\libexpat.so.2 root@127.0.0.1:/data/medvault/lib/

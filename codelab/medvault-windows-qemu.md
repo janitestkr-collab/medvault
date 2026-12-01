@@ -71,7 +71,7 @@ mkqnximage --type=qemu --arch=x86_64 --hostname=medvault --ssh-ident=D:/qnx-work
   -nographic -serial mon:stdio
 ```
 
-4. Wait until the QEMU console prints `Startup complete`, then connect over SSH from a second terminal (in our Windows 10 + QEMU 11 TCG setup we passed `-o Ciphers=aes128-ctr -o MACs=hmac-sha2-256`, plus `-o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes` so an early connect before `sshd` is ready fails fast instead of waiting indefinitely on QEMU's user-mode port forward):
+4. Wait until the QEMU console prints `Startup complete`, then connect over SSH from a second terminal (in our Windows 10 + QEMU 11 TCG setup we passed `-o Ciphers=aes128-ctr -o MACs=hmac-sha2-256`, plus `-o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o BatchMode=yes` so an early connect before `sshd` is ready fails fast instead of waiting indefinitely on QEMU's user-mode port forward; if the first attempt exits with `Connection timed out during banner exchange`, wait a few seconds and retry the same command):
 
 ```powershell
 ssh -p 2222 -i D:\qnx-work\ssh\id_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o Ciphers=aes128-ctr -o MACs=hmac-sha2-256 root@127.0.0.1 "uname -a"
