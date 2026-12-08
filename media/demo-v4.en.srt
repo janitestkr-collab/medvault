@@ -1,0 +1,114 @@
+1
+00:00:00,000 --> 00:00:06,000
+MedVault running on QNX OS 8.0: an educational safety-interlock demo
+100% synthetic data in Windows QEMU — not a certified medical device.
+
+2
+00:00:06,000 --> 00:00:13,000
+What if a sensor driver crashes or an AI advisor suggests a wrong infusion rate?
+Five isolated QNX user-space processes separate vitals, pump control, and AI.
+
+3
+00:00:13,000 --> 00:00:20,000
+Nominal state live on QNX OS 8.0.0 x86_64: INFUSING 10.0 mL/h, MLP NOMINAL.
+med_advisor runs as unprivileged UID 1001 and cannot write to /dev/med/pump.
+
+4
+00:00:20,000 --> 00:00:25,000
+Inspired by Simplex (Sha, IEEE SW 2001) and aviation RTA (ASTM F3269-21 scope).
+Educational inspiration only — no medical or aviation certification claimed.
+
+5
+00:00:25,000 --> 00:00:30,000
+UID 0 control plane (vitals_rm, med_safetyd FIFO 30, pump_rm) isolates UID 1001 AI.
+secpol_resmgr_attach enforces u::rw g::r o::r on /dev/med/pump.
+
+6
+00:00:30,000 --> 00:00:38,000
+Live Architecture view populated with real-time QNX OS 8.0 PIDs and pump status.
+vitals_rm (725018), pump_rm (725017), med_safetyd (725020), med_advisor (725019).
+
+7
+00:00:38,000 --> 00:00:46,000
+med_safetyd runs SCHED_FIFO 30 over native MsgSend/devctl IPC.
+Advisory polling runs on a separate SCHED_RR 10 thread with 250 ms TimerTimeout.
+
+8
+00:00:46,000 --> 00:00:53,000
+Live QNX 8.0 shell: date -u, uname -a, /dev/med/*, secpol.
+Resource managers mount /dev/med; IPC uses /dev/name/local.
+
+9
+00:00:53,000 --> 00:01:00,000
+getfacl confirms u::rw g::r o::r on /dev/med/pump; pidin shows live priorities.
+SHA-256 blackbox_rm chains received events and mirrors them into QNX slog2.
+
+10
+00:01:00,000 --> 00:01:07,000
+Executing rogue_overdose (UID 2000): attempting 150.0 mL/h on /dev/med/pump.
+Both open(O_RDWR) and devctl(DCMD_MED_SET_PUMP) are rejected with EACCES (13).
+
+11
+00:01:07,000 --> 00:01:14,000
+pump_rm verifies caller euid == 0 via ConnectClientInfoExt() and logs AUTH_DENY.
+Simulated infusion stays unchanged at INFUSING 10.0 mL/h.
+
+12
+00:01:14,000 --> 00:01:21,000
+Microkernel containment: SIGSEGV in vitals_rm triggers KVO_SAFE 1.0 mL/h.
+QNX SLM restarts only vitals_rm while pump_rm and med_safetyd keep running.
+
+13
+00:01:21,000 --> 00:01:26,500
+Sending SIGSEGV to vitals_rm (PID 725018): vitals card flags OFFLINE (LAST SAMPLE).
+med_safetyd immediately commands and verifies KVO_SAFE (1.0 mL/h).
+
+14
+00:01:26,500 --> 00:01:32,000
+FAULT_KVO (#006) is hash-chained in /dev/med/blackbox.
+pump_rm (725017) and med_safetyd (725020) stay online without interruption.
+
+15
+00:01:32,000 --> 00:01:40,000
+QNX SLM restarts vitals_rm with a new highlighted PID (725018 -> 1142786).
+VITALS RESTARTS increments to 1 and #007 [VITALS_PID_NEW] is logged.
+
+16
+00:01:40,000 --> 00:01:48,000
+pump_rm (725017) and med_safetyd (725020) keep their original PIDs unchanged.
+Once live in-range vitals return with no latched reset, 10.0 mL/h resumes.
+
+17
+00:01:48,000 --> 00:01:56,000
+Core Scene: pure-C 8-8-3 MLP (99 fixed synthetic weights) runs as UID 1001.
+Even if the AI recommends an unsafe rate, secpol and euid == 0 block actuation.
+
+18
+00:01:56,000 --> 00:02:02,000
+Injecting synthetic sensor drift (SpO2 93-94%, HR 118-123, BP 85-88/50-52).
+On-device pure-C MLP in med_advisor (UID 1001) classifies ESCALATION_DRIFT.
+
+19
+00:02:02,000 --> 00:02:08,000
+Demo maps ESCALATION_DRIFT to a deliberately wrong 22.0 mL/h recommendation.
+Despite the 22.0 mL/h suggestion, /dev/med/pump remains at INFUSING 10.0 mL/h.
+
+20
+00:02:08,000 --> 00:02:16,000
+Running test_ai_boundary: med_advisor (PID 725019, UID 1001) tries writing 22.0 mL/h.
+Attempt 1 open(O_RDWR) and Attempt 2 devctl(SET_PUMP) both fail with EACCES (13).
+
+21
+00:02:16,000 --> 00:02:24,000
+AUTH_DENY (#011, #012) records pid=725019 uid=1001 in the SHA-256 ring.
+Simulated flow remains 10.0 mL/h — AI advises, QNX OS 8.0 enforces the boundary.
+
+22
+00:02:24,000 --> 00:02:34,000
+MED_MSG_RESET_NORMAL restores INFUSING 10.0 mL/h and NOMINAL MLP state.
+All 20 SHA-256 blackbox entries verify VALID (<=128 volatile ring + slog2).
+
+23
+00:02:34,000 --> 00:02:42,000
+MIT open source with Windows + QEMU Codelab and interactive GitHub Pages guide.
+Educational demo only; zero §4.6(i) benchmarks, no medical or ASTM F3269 claims.
