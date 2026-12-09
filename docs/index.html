@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MedVault running on QNX OS 8.0: Architecture Walkthrough</title>
-  <meta name="description" content="Educational interactive architecture and safety-interlock walkthrough for MedVault running on QNX OS 8.0 in QEMU.">
+  <meta name="description" content="Educational interactive architecture, live QNX OS 8.0 evidence, and safety-interlock walkthrough for MedVault running in QEMU.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
   <style>
 /* Hallmark · genre: modern-minimal · theme: custom (IBM Carbon anchor) · shape: technical-walkthrough · hero: stage · nav: inline · footer: inverse · surface: absolute · job: explore */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · cut decorative badges, shadows, and dark neon glow to anchor on flat IBM Carbon hairlines and live QNX OS 8.0 verification evidence */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · anchored on flat IBM Carbon hairlines with real QNX OS 8.0 captures, 4-step copyable command rail, single-row mobile header, and repaired fault-explorer graph */
 /* Hallmark · waive 42 · single-row top bar and compact two-column inverse footer · technical reference walkthrough needs direct section jumps and mandatory EULA legal attribution */
 /* Hallmark · dismissed 58 · four of five fault-explorer tab panels are hidden at rest and inline SVG labels are schematic nodes */
 
@@ -38,13 +38,15 @@
   --accent-safety-tint: rgba(191, 69, 32, 0.08);
   --accent-nominal: #198038;
   --accent-nominal-tint: rgba(25, 128, 56, 0.08);
+  --mask-opaque: #000000;
+  --mask-clear: rgba(0, 0, 0, 0);
 
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --text-display: clamp(2.25rem, 3.2vw + 0.75rem, 3.5rem);
-  --text-section: clamp(2.125rem, 1.8vw + 1.15rem, 2.625rem);
-  --text-subhead: 1.25rem;
+  --text-display: clamp(2.125rem, 3vw + 0.75rem, 3.25rem);
+  --text-section: clamp(1.875rem, 1.8vw + 1.05rem, 2.5rem);
+  --text-subhead: 1.1875rem;
   --text-body: 1rem;
   --text-small: 0.875rem;
   --text-caption: 0.8125rem;
@@ -61,11 +63,22 @@
   --space-12: 48px;
   --space-16: 64px;
   --space-20: 80px;
-  --space-24: 96px;
 
   --container-max: 1360px;
   --nav-height: 52px;
   --radius-none: 0px;
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
 
 *, *::before, *::after {
@@ -121,6 +134,14 @@ code {
   padding: var(--space-0) var(--space-1);
 }
 
+strong {
+  font-weight: 600;
+}
+
+p {
+  text-wrap: pretty;
+}
+
 .skip-link {
   position: absolute;
   inset-block-start: -100px;
@@ -143,24 +164,53 @@ code {
   padding-inline: var(--space-6);
 }
 
-/* Top Navigation */
+/* Scroll-fade horizontal affordance (scroll-driven animation + fallback) */
+.scroll-fade {
+  --fade-size: 2rem;
+  scroll-padding-inline: var(--fade-size);
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .scroll-fade {
+    mask:
+      linear-gradient(var(--mask-opaque), var(--mask-opaque)) no-clip subtract,
+      linear-gradient(to right, var(--mask-opaque), var(--mask-clear)) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, var(--mask-clear), var(--mask-opaque)) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: reveal-fade-start linear both, hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+@keyframes reveal-fade-start {
+  to { --fade-start: var(--fade-size); }
+}
+
+@keyframes hide-fade-end {
+  from { --fade-end: var(--fade-size); }
+}
+
+/* Top Navigation — strictly single-row <= 52px on desktop and mobile */
 .site-header {
   position: sticky;
   inset-block-start: 0;
   z-index: 40;
+  height: var(--nav-height);
   background-color: var(--surface-canvas);
   border-block-end: 1px solid var(--border-hairline);
 }
 
 .nav-inner {
-  min-height: var(--nav-height);
+  height: 100%;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .wordmark {
+  flex: none;
   color: var(--ink-primary);
   text-decoration: none;
   font-size: var(--text-body);
@@ -170,16 +220,19 @@ code {
 }
 
 .site-header nav {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-end;
   min-width: 0;
-  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .nav-links {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-5);
   list-style: none;
   margin: var(--space-0);
   padding: var(--space-0);
@@ -207,8 +260,8 @@ code {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.42fr);
-  gap: var(--space-10);
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.48fr);
+  gap: var(--space-8);
   align-items: center;
 }
 
@@ -217,18 +270,19 @@ code {
 }
 
 .hero-title {
-  margin: var(--space-0) var(--space-0) var(--space-5);
+  margin: var(--space-0) var(--space-0) var(--space-4);
   font-size: var(--text-display);
   font-weight: 300;
   line-height: 1.08;
   letter-spacing: -0.025em;
   color: var(--ink-primary);
   overflow-wrap: break-word;
+  text-wrap: balance;
   min-width: 0;
 }
 
 .hero-lede {
-  margin: var(--space-0) var(--space-0) var(--space-8);
+  margin: var(--space-0) var(--space-0) var(--space-6);
   max-width: 44ch;
   font-size: var(--text-subhead);
   font-weight: 400;
@@ -240,7 +294,25 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-4);
+}
+
+.hero-meta-links {
+  margin-block-start: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-5);
+  font-size: var(--text-small);
+}
+
+.hero-meta-links a {
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hero-meta-links a:hover {
+  color: var(--ink-primary);
 }
 
 .btn {
@@ -311,15 +383,29 @@ code {
   color: var(--ink-muted);
 }
 
+.diagram-wrap {
+  position: relative;
+}
+
 .diagram-scroll {
   width: 100%;
   overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .diagram-scroll svg {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.scroll-cue {
+  display: none;
+  margin: var(--space-2) var(--space-0) var(--space-0);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--ink-muted);
+  text-align: right;
 }
 
 /* Section Bands */
@@ -331,29 +417,58 @@ code {
 
 .band-light {
   background-color: var(--surface-canvas);
-  padding-block: var(--space-24);
+  padding-block: var(--space-20);
   border-block-end: 1px solid var(--border-hairline);
 }
 
-#codelab {
-  padding-block: 192px;
-}
-
 .section-heading {
-  margin: var(--space-0) var(--space-0) var(--space-4);
+  margin: var(--space-0) var(--space-0) var(--space-3);
   font-size: var(--text-section);
   font-weight: 300;
   line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
   overflow-wrap: break-word;
+  text-wrap: balance;
   min-width: 0;
 }
 
 .section-intro {
-  margin: var(--space-0) var(--space-0) var(--space-8);
-  max-width: 65ch;
+  margin: var(--space-0) var(--space-0) var(--space-6);
+  max-width: 68ch;
   color: var(--ink-muted);
+}
+
+/* Live QNX 8.0 Evidence Strip */
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+.evidence-figure {
+  min-width: 0;
+  margin: var(--space-0);
+  background-color: var(--surface-canvas);
+  border: 1px solid var(--border-hairline);
+  padding: var(--space-3);
+}
+
+.evidence-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border-hairline);
+}
+
+.evidence-figure figcaption {
+  margin-block-start: var(--space-3);
+  font-size: var(--text-small);
+  color: var(--ink-muted);
+}
+
+.evidence-figure figcaption strong {
+  color: var(--ink-primary);
 }
 
 /* Interactive Fault-Scenario Explorer */
@@ -405,7 +520,7 @@ code {
 
 .explorer-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
   gap: var(--space-6);
   align-items: start;
 }
@@ -458,7 +573,7 @@ code {
 
 .state-row {
   display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.38fr);
   gap: var(--space-3);
   padding-block: var(--space-3);
   border-block-end: 1px solid var(--border-hairline);
@@ -486,42 +601,43 @@ code {
   font-weight: 600;
 }
 
-/* SVG scenario highlighting (opacity only) */
+/* SVG scenario highlighting (opacity only; every data-kind exists in DOM) */
 .sim-node,
 .sim-edge {
   transition: opacity 180ms ease-out;
 }
 
-[data-scenario="nominal"] .sim-edge[data-kind="fault"],
-[data-scenario="nominal"] .sim-edge[data-kind="deny"] {
-  opacity: 0.25;
+[data-scenario="nominal"] .sim-edge[data-kind="deny"],
+[data-scenario="nominal"] .sim-edge[data-kind="slm"],
+[data-scenario="nominal"] .sim-node[data-id="slm"] {
+  opacity: 0.22;
 }
 
-[data-scenario="ai-deny"] .sim-node:not([data-id="advisor"]):not([data-id="pump"]):not([data-id="blackbox"]),
-[data-scenario="ai-deny"] .sim-edge:not([data-kind="deny"]):not([data-kind="audit"]) {
-  opacity: 0.25;
+[data-scenario="ai-deny"] .sim-node:not([data-id="vitals"]):not([data-id="advisor"]):not([data-id="pump"]):not([data-id="blackbox"]),
+[data-scenario="ai-deny"] .sim-edge:not([data-kind="vitals-read"]):not([data-kind="deny"]):not([data-kind="pump-audit"]) {
+  opacity: 0.22;
 }
 
-[data-scenario="sigsegv"] .sim-node:not([data-id="vitals"]):not([data-id="safety"]):not([data-id="pump"]):not([data-id="slm"]),
-[data-scenario="sigsegv"] .sim-edge:not([data-kind="control"]):not([data-kind="fault"]):not([data-kind="slm"]) {
-  opacity: 0.25;
+[data-scenario="sigsegv"] .sim-node:not([data-id="vitals"]):not([data-id="safety"]):not([data-id="pump"]):not([data-id="slm"]):not([data-id="blackbox"]),
+[data-scenario="sigsegv"] .sim-edge:not([data-kind="control-vitals"]):not([data-kind="control-pump"]):not([data-kind="slm"]):not([data-kind="safety-audit"]):not([data-kind="pump-audit"]) {
+  opacity: 0.22;
 }
 
-[data-scenario="hypoxia"] .sim-node:not([data-id="vitals"]):not([data-id="safety"]):not([data-id="pump"]):not([data-id="advisor"]),
-[data-scenario="hypoxia"] .sim-edge:not([data-kind="control"]):not([data-kind="poll"]) {
-  opacity: 0.25;
+[data-scenario="hypoxia"] .sim-node:not([data-id="vitals"]):not([data-id="safety"]):not([data-id="pump"]):not([data-id="advisor"]):not([data-id="blackbox"]),
+[data-scenario="hypoxia"] .sim-edge:not([data-kind="control-vitals"]):not([data-kind="control-pump"]):not([data-kind="vitals-read"]):not([data-kind="poll"]):not([data-kind="safety-audit"]):not([data-kind="pump-audit"]) {
+  opacity: 0.22;
 }
 
 [data-scenario="latch"] .sim-node:not([data-id="safety"]):not([data-id="pump"]):not([data-id="blackbox"]),
-[data-scenario="latch"] .sim-edge:not([data-kind="control"]):not([data-kind="audit"]) {
-  opacity: 0.25;
+[data-scenario="latch"] .sim-edge:not([data-kind="control-pump"]):not([data-kind="safety-audit"]):not([data-kind="pump-audit"]) {
+  opacity: 0.22;
 }
 
-/* Diagram Feature Pairs */
+/* Watchdog State Machine Figure */
 .schematic-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-10);
+  gap: var(--space-8);
 }
 
 .schematic-figure {
@@ -536,7 +652,7 @@ code {
   margin-block-start: var(--space-3);
   font-size: var(--text-small);
   color: var(--ink-muted);
-  max-width: 68ch;
+  max-width: 72ch;
 }
 
 /* Responsive Verification Table */
@@ -565,7 +681,7 @@ code {
 
 .evidence-table th,
 .evidence-table td {
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-4);
   vertical-align: top;
   border-block-end: 1px solid var(--border-hairline);
 }
@@ -636,39 +752,79 @@ code {
   }
 }
 
-/* Architectural Mapping Grid */
-.mapping-grid {
+/* 4-Step Copyable Command Rail */
+.command-rail {
+  list-style: none;
+  margin: var(--space-0) var(--space-0) var(--space-8);
+  padding: var(--space-0);
+  border-block-start: 1px solid var(--border-hairline);
+}
+
+.rail-step {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-6);
-  margin-block-end: var(--space-8);
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+  padding-block: var(--space-4);
+  border-block-end: 1px solid var(--border-hairline);
 }
 
-.mapping-block {
-  border: 1px solid var(--border-hairline);
-  background-color: var(--surface-canvas);
-  padding: var(--space-6);
-  min-width: 0;
-}
-
-.mapping-block h3 {
-  margin: var(--space-0) var(--space-0) var(--space-3);
-  font-size: var(--text-subhead);
+.rail-meta h3 {
+  margin: var(--space-0) var(--space-0) var(--space-1);
+  font-size: var(--text-body);
   font-weight: 600;
   color: var(--ink-primary);
 }
 
-.mapping-block p {
+.rail-meta p {
   margin: var(--space-0);
-  font-size: var(--text-small);
+  font-size: var(--text-caption);
   color: var(--ink-muted);
 }
 
-/* Inverse Footer */
+.rail-cmd {
+  margin: var(--space-0);
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--surface-band);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--ink-primary);
+  overflow-x: auto;
+  white-space: pre;
+  min-width: 0;
+}
+
+.copy-btn {
+  min-height: 44px;
+  min-width: 76px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.copy-btn:hover {
+  background-color: var(--ink-primary);
+  color: var(--ink-inverse);
+}
+
+.copy-btn[data-copied="true"] {
+  border-color: var(--accent-nominal);
+  color: var(--accent-nominal);
+  background-color: var(--accent-nominal-tint);
+}
+
+/* Inverse Footer (tight <= 72px vertical padding) */
 .site-footer {
   background-color: var(--surface-inverse);
   color: var(--ink-inverse-muted);
-  padding-block: 120px;
+  padding-block: var(--space-16);
 }
 
 .footer-grid {
@@ -695,8 +851,9 @@ code {
   list-style: none;
   margin: var(--space-0);
   padding: var(--space-0);
-  display: grid;
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
   font-size: var(--text-small);
 }
 
@@ -706,10 +863,18 @@ code {
 
 @media (max-width: 980px) {
   .hero-grid,
+  .evidence-grid,
   .explorer-layout,
-  .mapping-grid,
   .footer-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail-step {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rail-meta {
+    grid-column: 1 / -1;
   }
 }
 
@@ -719,19 +884,24 @@ code {
   }
 
   .nav-inner {
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
+    height: var(--nav-height);
+    gap: var(--space-3);
+  }
+
+  .site-header nav {
+    justify-content: flex-start;
   }
 
   .nav-links {
-    flex-wrap: wrap;
     gap: var(--space-4);
-    row-gap: 0;
   }
 
   .diagram-scroll svg {
-    min-width: 640px;
+    min-width: 680px;
+  }
+
+  .scroll-cue {
+    display: block;
   }
 
   .hero-band {
@@ -739,7 +909,8 @@ code {
   }
 
   .band-alt,
-  .band-light {
+  .band-light,
+  .site-footer {
     padding-block: var(--space-12);
   }
 }
@@ -750,6 +921,7 @@ code {
   }
 
   .btn,
+  .copy-btn,
   .sim-node,
   .sim-edge {
     transition: none;
@@ -763,12 +935,13 @@ code {
   <header class="site-header">
     <div class="container nav-inner">
       <a class="wordmark" href="#top">MedVault</a>
-      <nav aria-label="Primary sections">
+      <nav class="scroll-fade" aria-label="Primary sections">
         <ul class="nav-links">
-          <li><a href="#explorer">Fault explorer</a></li>
+          <li><a href="#evidence">Live evidence</a></li>
+          <li><a href="#explorer">Explorer</a></li>
           <li><a href="#architecture">State machine</a></li>
-          <li><a href="#verification">Verification matrix</a></li>
-          <li><a href="#codelab">Windows codelab</a></li>
+          <li><a href="#verification">Verification</a></li>
+          <li><a href="#codelab">Reproduce</a></li>
         </ul>
       </nav>
     </div>
@@ -781,147 +954,184 @@ code {
           <h1 class="hero-title">AI advisory that cannot actuate.</h1>
           <p class="hero-lede">Unprivileged pure-C AI on QNX OS 8.0 cannot write to /dev/med/pump.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#explorer">Explore fault scenarios</a>
-            <a class="btn-link" href="#codelab">Read Windows codelab</a>
+            <a class="btn btn-primary" href="https://youtu.be/hcWSK4uTl5o" target="_blank" rel="noopener noreferrer">Watch Demo Video</a>
+            <a class="btn-link" href="#explorer">Explore fault scenarios</a>
+          </div>
+          <div class="hero-meta-links">
+            <a href="https://github.com/janitestkr-collab/medvault" target="_blank" rel="noopener noreferrer">GitHub Repo (MIT)</a>
+            <a href="https://github.com/qnx/codelabs/pull/88" target="_blank" rel="noopener noreferrer">QNX Codelab PR #88</a>
+            <a href="#codelab">Windows reproduce steps</a>
           </div>
         </div>
 
         <figure class="hero-visual">
-          <div class="diagram-scroll">
-            <svg class="diagram" viewBox="0 0 1040 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hero-arch-title hero-arch-desc">
-              <title id="hero-arch-title">MedVault Process Isolation Architecture on QNX OS 8.0</title>
-              <desc id="hero-arch-desc">Five isolated QNX OS 8.0 processes separating trusted UID 0 supervision and pump control from the unprivileged UID 1001 pure-C MLP advisor across a secpol and euid boundary.</desc>
-              <defs>
-                <marker id="h-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
-                <marker id="h-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
-                <marker id="h-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
-              </defs>
-              <rect width="100%" height="100%" fill="#f5f5f5"/>
-              <rect x="24" y="16" width="708" height="412" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-              <rect x="36" y="20" width="232" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="152" y="29" fill="#5a6580" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">TRUSTED CONTROL PLANE (UID 0)</text>
-              <rect x="756" y="16" width="260" height="172" rx="8" fill="rgba(191,69,32,0.03)" stroke="rgba(191,69,32,0.30)" stroke-width="0.8" stroke-dasharray="4,4"/>
-              <rect x="768" y="20" width="212" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="874" y="29" fill="#bf4520" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">UNPRIVILEGED AI (UID 1001)</text>
-              <rect x="756" y="276" width="260" height="152" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.18)" stroke-width="0.8"/>
-              <rect x="768" y="280" width="224" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="880" y="289" fill="#5a6580" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">QNX SECURITY POLICY (UID 0)</text>
+          <div class="diagram-wrap">
+            <div class="diagram-scroll scroll-fade">
+              <svg class="diagram" viewBox="0 0 1160 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hero-arch-title hero-arch-desc">
+                <title id="hero-arch-title">MedVault Process Isolation Architecture on QNX OS 8.0</title>
+                <desc id="hero-arch-desc">Five isolated QNX OS 8.0 processes separating trusted UID 0 supervision and pump control from the unprivileged UID 1001 pure-C MLP advisor across a secpol and euid boundary.</desc>
+                <defs>
+                  <marker id="h-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+                  <marker id="h-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+                  <marker id="h-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+                  <marker id="h-arrow-policy" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2d3142"/></marker>
+                </defs>
+                <rect width="100%" height="100%" fill="#f5f5f5"/>
 
-              <line x1="216" y1="124" x2="296" y2="124" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#h-arrow)"/>
-              <rect x="232" y="104" width="48" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="256" y="113" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DEVCTL</text>
+                <rect x="24" y="20" width="784" height="464" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
+                <rect x="36" y="28" width="268" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="170" y="39" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TRUSTED CONTROL PLANE (UID 0)</text>
 
-              <line x1="472" y1="124" x2="552" y2="124" stroke="#bf4520" stroke-width="1.4" marker-end="url(#h-arrow-accent)"/>
-              <rect x="484" y="104" width="56" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="512" y="113" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SET_PUMP</text>
+                <rect x="832" y="20" width="304" height="236" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="0.9" stroke-dasharray="4,4" fill-opacity="0.03" stroke-opacity="0.32"/>
+                <rect x="844" y="28" width="236" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="962" y="39" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">UNPRIVILEGED AI (UID 1001)</text>
 
-              <line x1="796" y1="124" x2="708" y2="124" stroke="#bf4520" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#h-arrow-accent)"/>
-              <rect x="724" y="104" width="56" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="752" y="113" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EACCES</text>
+                <rect x="832" y="316" width="304" height="168" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.20"/>
+                <rect x="844" y="324" width="252" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="970" y="335" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">QNX SECURITY POLICY (UID 0)</text>
 
-              <path d="M 896,88 V 68 Q 896,60 888,60 H 392 Q 384,60 384,68 V 88" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
-              <rect x="596" y="40" width="84" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="638" y="49" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POLL (READ)</text>
+                <line x1="244" y1="196" x2="324" y2="196" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#h-arrow)"/>
+                <rect x="256" y="174" width="56" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="284" y="185" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">DEVCTL</text>
 
-              <line x1="132" y1="308" x2="132" y2="164" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
-              <rect x="140" y="228" width="60" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="170" y="237" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESTART</text>
+                <line x1="528" y1="196" x2="608" y2="196" stroke="#bf4520" stroke-width="1.6" marker-end="url(#h-arrow-accent)"/>
+                <rect x="532" y="174" width="72" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="568" y="185" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SET_PUMP</text>
 
-              <line x1="364" y1="308" x2="364" y2="164" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#h-arrow-link)"/>
-              <rect x="292" y="228" width="64" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="324" y="237" fill="#2e5aa8" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MSGSEND</text>
+                <line x1="872" y1="196" x2="784" y2="196" stroke="#bf4520" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#h-arrow-accent)"/>
+                <rect x="796" y="174" width="64" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="828" y="185" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">EACCES</text>
 
-              <path d="M 432,164 V 224 Q 432,232 440,232 H 584 Q 592,232 592,240 V 308" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
-              <rect x="468" y="212" width="84" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="510" y="221" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ASYNC AUDIT</text>
+                <path d="M 148,152 V 84 Q 148,76 156,76 H 1032 Q 1040,76 1040,84 V 152" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
+                <rect x="504" y="54" width="112" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="560" y="65" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">VITALS (RO)</text>
 
-              <line x1="636" y1="164" x2="636" y2="308" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#h-arrow)"/>
-              <rect x="644" y="256" width="76" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="682" y="265" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AUTH_DENY</text>
+                <path d="M 428,152 V 124 Q 428,116 436,116 H 952 Q 960,116 960,124 V 152" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
+                <rect x="616" y="94" width="124" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="678" y="105" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">POLL SNAPSHOT</text>
 
-              <path d="M 796,346 H 752 Q 744,346 744,338 V 224 Q 744,216 736,216 H 684 Q 676,216 676,208 V 164" fill="none" stroke="#bf4520" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#h-arrow-accent)"/>
-              <rect x="754" y="228" width="72" height="12" rx="2" fill="#f5f5f5"/>
-              <text x="790" y="237" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MOUNT ACL</text>
+                <line x1="148" y1="368" x2="148" y2="236" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
+                <rect x="156" y="296" width="68" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="190" y="307" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">RESTART</text>
 
-              <rect x="48" y="88" width="168" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="48" y="88" width="168" height="76" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-              <rect x="56" y="94" width="44" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
-              <text x="78" y="103" fill="#4f5d75" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">RESMGR</text>
-              <text x="132" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">vitals_rm</text>
-              <text x="132" y="148" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/vitals (100ms)</text>
+                <line x1="400" y1="368" x2="400" y2="236" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#h-arrow-link)"/>
+                <rect x="320" y="296" width="72" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="356" y="307" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">MSGSEND</text>
 
-              <rect x="296" y="88" width="176" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="296" y="88" width="176" height="76" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-              <rect x="304" y="94" width="48" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.45)" stroke-width="0.8"/>
-              <text x="328" y="103" fill="#bf4520" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FIFO 30</text>
-              <text x="384" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_safetyd</text>
-              <text x="384" y="148" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">watchdog + KVO arbiter</text>
+                <path d="M 464,236 V 296 Q 464,304 472,304 H 644 Q 652,304 652,312 V 368" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#h-arrow)"/>
+                <rect x="500" y="282" width="100" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="550" y="293" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">ASYNC AUDIT</text>
 
-              <rect x="552" y="88" width="156" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="552" y="88" width="156" height="76" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-              <rect x="560" y="94" width="44" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.45)" stroke-width="0.8"/>
-              <text x="582" y="103" fill="#bf4520" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GUARD</text>
-              <text x="630" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">pump_rm</text>
-              <text x="630" y="148" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/pump (euid 0)</text>
+                <line x1="696" y1="236" x2="696" y2="368" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#h-arrow)"/>
+                <rect x="704" y="324" width="88" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="748" y="335" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">AUTH_DENY</text>
 
-              <rect x="796" y="88" width="196" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="796" y="88" width="196" height="76" rx="6" fill="rgba(45,49,66,0.03)" stroke="#4f5d75" stroke-width="1"/>
-              <rect x="804" y="94" width="48" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
-              <text x="828" y="103" fill="#4f5d75" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AI RR 8</text>
-              <text x="894" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_advisor</text>
-              <text x="894" y="148" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 1001 pure-C 8-8-3 MLP</text>
+                <path d="M 872,412 H 828 Q 820,412 820,404 V 288 Q 820,280 812,280 H 752 Q 744,280 744,272 V 236" fill="none" stroke="#2d3142" stroke-width="1.4" stroke-dasharray="2,3" marker-end="url(#h-arrow-policy)"/>
+                <rect x="836" y="274" width="88" height="14" rx="2" fill="#f5f5f5"/>
+                <text x="880" y="285" fill="#2d3142" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">MOUNT ACL</text>
 
-              <rect x="48" y="308" width="168" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="48" y="308" width="168" height="76" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-              <rect x="56" y="314" width="48" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
-              <text x="80" y="323" fill="#4f5d75" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">QNX SLM</text>
-              <text x="132" y="350" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">QNX slm</text>
-              <text x="132" y="368" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">slm -b 1 -r restart</text>
+                <rect x="48" y="152" width="196" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="48" y="152" width="196" height="84" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+                <rect x="56" y="158" width="56" height="16" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+                <text x="84" y="170" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">RESMGR</text>
+                <text x="146" y="198" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">vitals_rm</text>
+                <text x="146" y="220" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/vitals (100ms)</text>
 
-              <rect x="296" y="308" width="176" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="296" y="308" width="176" height="76" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.35)" stroke-width="1"/>
-              <rect x="304" y="314" width="40" height="12" rx="2" fill="transparent" stroke="rgba(46,90,168,0.45)" stroke-width="0.8"/>
-              <text x="324" y="323" fill="#2e5aa8" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
-              <text x="384" y="350" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">telemetry_httpd</text>
-              <text x="384" y="368" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">127.0.0.1:8080</text>
+                <rect x="324" y="152" width="204" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="324" y="152" width="204" height="84" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.3" fill-opacity="0.08"/>
+                <rect x="332" y="158" width="60" height="16" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="362" y="170" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">FIFO 30</text>
+                <text x="426" y="198" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_safetyd</text>
+                <text x="426" y="220" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">watchdog + KVO arbiter</text>
 
-              <rect x="552" y="308" width="156" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="552" y="308" width="156" height="76" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-              <rect x="560" y="314" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
-              <text x="578" y="323" fill="#4f5d75" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STORE</text>
-              <text x="630" y="350" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">blackbox_rm</text>
-              <text x="630" y="368" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SHA-256 &lt;=128 + slog2</text>
+                <rect x="608" y="152" width="176" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="608" y="152" width="176" height="84" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.3" fill-opacity="0.08"/>
+                <rect x="616" y="158" width="52" height="16" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="642" y="170" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">GUARD</text>
+                <text x="696" y="198" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">pump_rm</text>
+                <text x="696" y="220" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/pump (euid 0)</text>
 
-              <rect x="796" y="308" width="196" height="76" rx="6" fill="#f5f5f5"/>
-              <rect x="796" y="308" width="196" height="76" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-              <rect x="804" y="314" width="44" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
-              <text x="826" y="323" fill="#4f5d75" font-size="7" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">POLICY</text>
-              <text x="894" y="350" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">secpol.bin</text>
-              <text x="894" y="368" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">u::rw g::r o::r /proc/boot</text>
+                <rect x="872" y="152" width="240" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="872" y="152" width="240" height="84" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
+                <rect x="880" y="158" width="60" height="16" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="910" y="170" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">AI RR 8</text>
+                <text x="992" y="198" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_advisor</text>
+                <text x="992" y="220" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 1001 pure-C 8-8-3 MLP</text>
 
-              <line x1="24" y1="452" x2="1016" y2="452" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-              <text x="24" y="472" fill="#4f5d75" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
-              <rect x="104" y="464" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-              <text x="124" y="472" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Safety arbiter &amp; guarded actuator</text>
-              <line x1="316" y1="469" x2="344" y2="469" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="5,4"/>
-              <text x="352" y="472" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Blocked write (EACCES) / secpol ACL</text>
-              <line x1="564" y1="469" x2="592" y2="469" stroke="#4f5d75" stroke-width="1.2"/>
-              <text x="600" y="472" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Synchronous QNX IPC / devctl</text>
-              <line x1="772" y1="469" x2="800" y2="469" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4"/>
-              <text x="808" y="472" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Async audit / poll / SLM restart</text>
-            </svg>
+                <rect x="48" y="368" width="196" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="48" y="368" width="196" height="84" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+                <rect x="56" y="374" width="60" height="16" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="86" y="386" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">QNX SLM</text>
+                <text x="146" y="414" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">QNX slm</text>
+                <text x="146" y="436" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">slm -b 1 -r restart</text>
+
+                <rect x="324" y="368" width="204" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="324" y="368" width="204" height="84" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.35"/>
+                <rect x="332" y="374" width="56" height="16" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="360" y="386" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">BRIDGE</text>
+                <text x="426" y="414" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">telemetry_httpd</text>
+                <text x="426" y="436" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">127.0.0.1:8080</text>
+
+                <rect x="608" y="368" width="176" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="608" y="368" width="176" height="84" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+                <rect x="616" y="374" width="52" height="16" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="642" y="386" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">STORE</text>
+                <text x="696" y="414" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">blackbox_rm</text>
+                <text x="696" y="436" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SHA-256 &lt;=128 + slog2</text>
+
+                <rect x="872" y="368" width="240" height="84" rx="6" fill="#f5f5f5"/>
+                <rect x="872" y="368" width="240" height="84" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+                <rect x="880" y="374" width="56" height="16" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.45"/>
+                <text x="908" y="386" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">POLICY</text>
+                <text x="992" y="414" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">secpol.bin</text>
+                <text x="992" y="436" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">u::rw g::r o::r /proc/boot</text>
+
+                <line x1="24" y1="504" x2="1136" y2="504" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.14"/>
+                <text x="24" y="530" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" letter-spacing="0.08em">LEGEND</text>
+                <rect x="96" y="520" width="14" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+                <text x="118" y="530" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Safety arbiter / guard</text>
+                <line x1="272" y1="526" x2="300" y2="526" stroke="#bf4520" stroke-width="1.5" stroke-dasharray="5,4"/>
+                <text x="308" y="530" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Blocked write (EACCES)</text>
+                <line x1="472" y1="526" x2="500" y2="526" stroke="#2d3142" stroke-width="1.4" stroke-dasharray="2,3"/>
+                <text x="508" y="530" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">secpol mount ACL</text>
+                <line x1="644" y1="526" x2="672" y2="526" stroke="#4f5d75" stroke-width="1.3"/>
+                <text x="680" y="530" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Sync QNX IPC / devctl</text>
+                <line x1="844" y1="526" x2="872" y2="526" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4"/>
+                <text x="880" y="530" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Read-only / async / SLM</text>
+              </svg>
+            </div>
+            <p class="scroll-cue" aria-hidden="true">Scroll diagram -&gt;</p>
           </div>
           <figcaption>Simplex-inspired isolation on QNX OS 8.0 x86_64 in QEMU. Educational synthetic demo only; not a medical device.</figcaption>
         </figure>
       </div>
     </section>
 
-    <section id="explorer" class="band-alt">
+    <section id="evidence" class="band-alt">
+      <div class="container">
+        <h2 class="section-heading">Live QNX OS 8.0 evidence</h2>
+        <p class="section-intro">Captured directly from <code>http://127.0.0.1:8080</code> served by <code>telemetry_httpd</code> inside QNX OS 8.0.0 x86_64 QEMU.</p>
+
+        <div class="evidence-grid">
+          <figure class="evidence-figure">
+            <img src="assets/05-ai-boundary-eacces.png" width="1920" height="960" loading="lazy" alt="Live MedVault dashboard on QNX OS 8.0 showing med_advisor UID 1001 suggesting 22.0 mL/h while pump_rm blocks open and devctl with EACCES and maintains nominal infusion.">
+            <figcaption><strong>UID 1001 AI boundary:</strong> <code>med_advisor</code> suggests <code>22.0 mL/h</code> under drift; <code>pump_rm</code> returns <code>EACCES (13)</code> on open and devctl while nominal flow holds unchanged.</figcaption>
+          </figure>
+
+          <figure class="evidence-figure">
+            <img src="assets/03-live-qnx-shell-evidence.png" width="1920" height="960" loading="lazy" alt="Live QNX OS 8.0 target shell showing pidin with med_safetyd at priority 30f, /dev/med/vitals and /dev/med/pump state, slog2info audit output, and SHA-256 blackbox entries.">
+            <figcaption><strong>Live QNX shell &amp; priority proof:</strong> <code>pidin</code> (<code>med_safetyd 30f</code> vs <code>med_advisor 8r</code>), <code>/dev/med/pump</code> state, <code>slog2info</code>, and SHA-256 <code>blackbox_rm</code> entries.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="explorer" class="band-light">
       <div class="container">
         <h2 class="section-heading">Fault-scenario explorer</h2>
-        <p class="section-intro">Educational walkthrough synced to verified QNX OS 8.0 QEMU logs (<code>verify-v7.log</code>, <code>verify-6h-v8.log</code>).</p>
+        <p class="section-intro">Synced to reproducible <code>demo-walkthrough.py --verify</code> checks in the <a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">concurrency matrix</a>.</p>
 
-        <div class="tablist" role="tablist" aria-label="Verified QNX OS 8.0 fault scenarios">
+        <div class="tablist scroll-fade" role="tablist" aria-label="Verified QNX OS 8.0 fault scenarios">
           <button type="button" class="tab-btn" role="tab" id="tab-nominal" aria-controls="panel-nominal" aria-selected="true" data-scenario-btn="nominal">Nominal infusion</button>
           <button type="button" class="tab-btn" role="tab" id="tab-ai-deny" aria-controls="panel-ai-deny" aria-selected="false" tabindex="-1" data-scenario-btn="ai-deny">AI drift blocked (UID 1001)</button>
           <button type="button" class="tab-btn" role="tab" id="tab-sigsegv" aria-controls="panel-sigsegv" aria-selected="false" tabindex="-1" data-scenario-btn="sigsegv">Driver crash (SIGSEGV)</button>
@@ -931,71 +1141,112 @@ code {
 
         <div class="explorer-layout" id="explorer-stage" data-scenario="nominal">
           <div class="explorer-canvas">
-            <div class="diagram-scroll">
-              <svg class="diagram" viewBox="0 0 680 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sim-map-title sim-map-desc">
-                <title id="sim-map-title">Interactive QNX Process Boundary Map</title>
-                <desc id="sim-map-desc">Interactive schematic highlighting which MedVault processes and QNX IPC channels participate in the selected verified fault scenario.</desc>
-                <defs>
-                  <marker id="s-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
-                  <marker id="s-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
-                </defs>
-                <rect width="100%" height="100%" fill="#ffffff"/>
+            <div class="diagram-wrap">
+              <div class="diagram-scroll scroll-fade">
+                <svg class="diagram" viewBox="0 0 760 396" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sim-map-title sim-map-desc">
+                  <title id="sim-map-title">Interactive QNX Process Boundary Map</title>
+                  <desc id="sim-map-desc">Interactive schematic highlighting which MedVault processes and QNX IPC channels participate in the selected verified fault scenario.</desc>
+                  <defs>
+                    <marker id="s-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+                    <marker id="s-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+                  </defs>
+                  <rect width="100%" height="100%" fill="#ffffff"/>
 
-                <g class="sim-edge" data-kind="control">
-                  <line x1="164" y1="84" x2="244" y2="84" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#s-arrow)"/>
-                  <line x1="404" y1="84" x2="484" y2="84" stroke="#bf4520" stroke-width="1.6" marker-end="url(#s-accent)"/>
-                </g>
-                <g class="sim-edge" data-kind="slm">
-                  <line x1="92" y1="220" x2="92" y2="124" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#s-arrow)"/>
-                </g>
-                <g class="sim-edge" data-kind="audit">
-                  <line x1="560" y1="124" x2="560" y2="220" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#s-arrow)"/>
-                </g>
-                <g class="sim-edge" data-kind="deny">
-                  <path d="M 324,220 V 180 Q 324,172 332,172 H 516 Q 524,172 524,164 V 124" fill="none" stroke="#bf4520" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#s-accent)"/>
-                  <rect x="384" y="152" width="84" height="14" rx="2" fill="#ffffff"/>
-                  <text x="426" y="162" fill="#bf4520" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">EACCES (13)</text>
-                </g>
-                <g class="sim-edge" data-kind="poll">
-                  <line x1="300" y1="220" x2="300" y2="124" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#s-arrow)"/>
-                </g>
+                  <!-- Edge 1: vitals_rm -> med_safetyd -->
+                  <g class="sim-edge" data-kind="control-vitals">
+                    <line x1="204" y1="88" x2="284" y2="88" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#s-arrow)"/>
+                    <rect x="216" y="66" width="56" height="14" rx="2" fill="#ffffff"/>
+                    <text x="244" y="77" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">DEVCTL</text>
+                  </g>
 
-                <g class="sim-node" data-id="vitals">
-                  <rect x="20" y="44" width="144" height="80" rx="4" fill="#ffffff" stroke="#161616" stroke-width="1.2"/>
-                  <text x="92" y="78" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">vitals_rm</text>
-                  <text x="92" y="98" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/vitals</text>
-                </g>
+                  <!-- Edge 2: med_safetyd -> pump_rm -->
+                  <g class="sim-edge" data-kind="control-pump">
+                    <line x1="476" y1="88" x2="556" y2="88" stroke="#bf4520" stroke-width="1.7" marker-end="url(#s-accent)"/>
+                    <rect x="480" y="66" width="72" height="14" rx="2" fill="#ffffff"/>
+                    <text x="516" y="77" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SET_PUMP</text>
+                  </g>
 
-                <g class="sim-node" data-id="safety">
-                  <rect x="244" y="44" width="160" height="80" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
-                  <text x="324" y="78" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_safetyd</text>
-                  <text x="324" y="98" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 0 FIFO 30</text>
-                </g>
+                  <!-- Edge 3: QNX slm -> vitals_rm -->
+                  <g class="sim-edge" data-kind="slm">
+                    <line x1="112" y1="268" x2="112" y2="132" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#s-arrow)"/>
+                    <rect x="24" y="192" width="80" height="14" rx="2" fill="#ffffff"/>
+                    <text x="64" y="203" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SLM RESTART</text>
+                  </g>
 
-                <g class="sim-node" data-id="pump">
-                  <rect x="484" y="44" width="172" height="80" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
-                  <text x="570" y="78" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">pump_rm</text>
-                  <text x="570" y="98" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/pump euid 0</text>
-                </g>
+                  <!-- Edge 4: vitals_rm -> med_advisor (read-only vitals feed) -->
+                  <g class="sim-edge" data-kind="vitals-read">
+                    <path d="M 164,132 V 216 Q 164,224 172,224 H 316 Q 324,224 324,232 V 268" fill="none" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#s-arrow)"/>
+                    <rect x="192" y="202" width="96" height="14" rx="2" fill="#ffffff"/>
+                    <text x="240" y="213" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">VITALS (RO)</text>
+                  </g>
 
-                <g class="sim-node" data-id="slm">
-                  <rect x="20" y="220" width="144" height="80" rx="4" fill="#f4f4f4" stroke="#525252" stroke-width="1"/>
-                  <text x="92" y="254" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">QNX slm</text>
-                  <text x="92" y="274" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">slm -r restart</text>
-                </g>
+                  <!-- Edge 5: med_safetyd -> med_advisor (fixed direction: safetyd polls advisor) -->
+                  <g class="sim-edge" data-kind="poll">
+                    <line x1="380" y1="132" x2="380" y2="268" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#s-arrow)"/>
+                    <rect x="296" y="162" width="76" height="14" rx="2" fill="#ffffff"/>
+                    <text x="334" y="173" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">POLL (RO)</text>
+                  </g>
 
-                <g class="sim-node" data-id="advisor">
-                  <rect x="236" y="220" width="176" height="80" rx="4" fill="#f4f4f4" stroke="#bf4520" stroke-width="1" stroke-dasharray="4,3"/>
-                  <text x="324" y="254" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_advisor</text>
-                  <text x="324" y="274" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 1001 pure-C MLP</text>
-                </g>
+                  <!-- Edge 6: med_safetyd -> blackbox_rm (audit log) -->
+                  <g class="sim-edge" data-kind="safety-audit">
+                    <path d="M 444,132 V 216 Q 444,224 452,224 H 588 Q 596,224 596,232 V 268" fill="none" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#s-arrow)"/>
+                    <rect x="476" y="232" width="84" height="14" rx="2" fill="#ffffff"/>
+                    <text x="518" y="243" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">AUDIT LOG</text>
+                  </g>
 
-                <g class="sim-node" data-id="blackbox">
-                  <rect x="484" y="220" width="172" height="80" rx="4" fill="#f4f4f4" stroke="#525252" stroke-width="1"/>
-                  <text x="570" y="254" fill="#161616" font-size="13" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">blackbox_rm</text>
-                  <text x="570" y="274" fill="#525252" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SHA-256 &lt;=128 + slog2</text>
-                </g>
-              </svg>
+                  <!-- Edge 7: med_advisor -> pump_rm (blocked EACCES) -->
+                  <g class="sim-edge" data-kind="deny">
+                    <path d="M 420,268 V 176 Q 420,168 428,168 H 588 Q 596,168 596,160 V 132" fill="none" stroke="#bf4520" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#s-accent)"/>
+                    <rect x="476" y="146" width="92" height="14" rx="2" fill="#ffffff"/>
+                    <text x="522" y="157" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">EACCES (13)</text>
+                  </g>
+
+                  <!-- Edge 8: pump_rm -> blackbox_rm (sync audit) -->
+                  <g class="sim-edge" data-kind="pump-audit">
+                    <line x1="664" y1="132" x2="664" y2="268" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#s-arrow)"/>
+                    <rect x="672" y="192" width="80" height="14" rx="2" fill="#ffffff"/>
+                    <text x="712" y="203" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">PUMP AUDIT</text>
+                  </g>
+
+                  <!-- NODES -->
+                  <g class="sim-node" data-id="vitals">
+                    <rect x="24" y="48" width="180" height="84" rx="4" fill="#ffffff" stroke="#161616" stroke-width="1.2"/>
+                    <text x="114" y="84" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">vitals_rm</text>
+                    <text x="114" y="106" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/vitals</text>
+                  </g>
+
+                  <g class="sim-node" data-id="safety">
+                    <rect x="284" y="48" width="192" height="84" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+                    <text x="380" y="84" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_safetyd</text>
+                    <text x="380" y="106" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 0 FIFO 30</text>
+                  </g>
+
+                  <g class="sim-node" data-id="pump">
+                    <rect x="556" y="48" width="180" height="84" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+                    <text x="646" y="84" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">pump_rm</text>
+                    <text x="646" y="106" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">/dev/med/pump euid 0</text>
+                  </g>
+
+                  <g class="sim-node" data-id="slm">
+                    <rect x="24" y="268" width="180" height="84" rx="4" fill="#f4f4f4" stroke="#525252" stroke-width="1"/>
+                    <text x="114" y="304" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">QNX slm</text>
+                    <text x="114" y="326" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">slm -b 1 -r restart</text>
+                  </g>
+
+                  <g class="sim-node" data-id="advisor">
+                    <rect x="284" y="268" width="192" height="84" rx="4" fill="#f4f4f4" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="4,3"/>
+                    <text x="380" y="304" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">med_advisor</text>
+                    <text x="380" y="326" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">UID 1001 pure-C MLP</text>
+                  </g>
+
+                  <g class="sim-node" data-id="blackbox">
+                    <rect x="556" y="268" width="180" height="84" rx="4" fill="#f4f4f4" stroke="#525252" stroke-width="1"/>
+                    <text x="646" y="304" fill="#161616" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">blackbox_rm</text>
+                    <text x="646" y="326" fill="#525252" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">SHA-256 &lt;=128 + slog2</text>
+                  </g>
+                </svg>
+              </div>
+              <p class="scroll-cue" aria-hidden="true">Scroll diagram -&gt;</p>
             </div>
           </div>
 
@@ -1008,7 +1259,7 @@ code {
                   <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> 10.0 mL/h</dd></div>
                   <div class="state-row"><dt>AI class</dt><dd><code>NOMINAL</code> (UID 1001)</dd></div>
                   <div class="state-row"><dt>Mount ACL</dt><dd><code>u::rw g::r o::r</code></dd></div>
-                  <div class="state-row"><dt>Log anchor</dt><dd><code>verify-v7.log</code> Steps 1-2</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">Steps 1 to 2</a>)</dd></div>
                 </dl>
               </div>
             </div>
@@ -1018,10 +1269,10 @@ code {
                 <h3 class="panel-title">AI drift write rejected</h3>
                 <p class="panel-summary">Synthetic drift maps to a deliberately wrong 22.0 mL/h suggestion. Both write calls from UID 1001 return <code>EACCES</code>.</p>
                 <dl class="state-list">
-                  <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> 10.0 mL/h</dd></div>
+                  <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> (unchanged)</dd></div>
                   <div class="state-row"><dt>AI output</dt><dd class="tone-safety"><code>ESCALATION_DRIFT</code> (22.0 mL/h)</dd></div>
                   <div class="state-row"><dt>Kernel guard</dt><dd class="tone-safety"><code>EACCES</code> (13) on open and devctl</dd></div>
-                  <div class="state-row"><dt>Blackbox</dt><dd><code>AUTH_DENY</code> logged with sender PID</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>/data/medvault/bin/test_ai_boundary</code></dd></div>
                 </dl>
               </div>
             </div>
@@ -1034,7 +1285,7 @@ code {
                   <div class="state-row"><dt>Safe flow</dt><dd class="tone-safety"><code>KVO_SAFE</code> 1.0 mL/h</dd></div>
                   <div class="state-row"><dt>PID continuity</dt><dd class="tone-nominal"><code>pump_rm</code> and <code>med_safetyd</code> unchanged</dd></div>
                   <div class="state-row"><dt>Audit trail</dt><dd><code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code>, <code>RESUME</code></dd></div>
-                  <div class="state-row"><dt>Log anchor</dt><dd><code>verify-v7.log</code> Step 4</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">Step 4</a>)</dd></div>
                 </dl>
               </div>
             </div>
@@ -1042,7 +1293,7 @@ code {
             <div class="explorer-panel" role="tabpanel" id="panel-hypoxia" aria-labelledby="tab-hypoxia" hidden>
               <div class="panel-inner">
                 <h3 class="panel-title">Synthetic hypoxia under load</h3>
-                <p class="panel-summary">Hypoxia (SpO2 82-84%) with a 4 s <code>cpu_storm</code> load triggers verified <code>KVO_SAFE</code> from <code>SCHED_FIFO 30</code>.</p>
+                <p class="panel-summary">Hypoxia (SpO2 82 to 84%) with a 4 s <code>cpu_storm</code> load triggers verified <code>KVO_SAFE</code> from <code>SCHED_FIFO 30</code>.</p>
                 <dl class="state-list">
                   <div class="state-row"><dt>Safe flow</dt><dd class="tone-safety"><code>KVO_SAFE</code> 1.0 mL/h</dd></div>
                   <div class="state-row"><dt>AI class</dt><dd class="tone-safety"><code>HYPOXIA_ANOMALY</code></dd></div>
@@ -1060,7 +1311,7 @@ code {
                   <div class="state-row"><dt>Safe flow</dt><dd class="tone-safety"><code>KVO_SAFE</code> (0 <code>INFUSING</code> cmds)</dd></div>
                   <div class="state-row"><dt>Latch state</dt><dd class="tone-safety"><code>reset_hold_kvo=1</code> persisted</dd></div>
                   <div class="state-row"><dt>Pump guard</dt><dd>Monotonic <code>request_gen</code> and 2.0 s deadline</dd></div>
-                  <div class="state-row"><dt>Log anchor</dt><dd><code>verify-v7.log</code> Steps 6d-6i</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">Steps 6d to 6i</a>)</dd></div>
                 </dl>
               </div>
             </div>
@@ -1069,99 +1320,120 @@ code {
       </div>
     </section>
 
-    <section id="architecture" class="band-light">
+    <section id="architecture" class="band-alt">
       <div class="container">
         <h2 class="section-heading">Watchdog state machine</h2>
-        <p class="section-intro">Synced to <code>docs/concurrency-state-machine.md</code>, distinguishing temporary KVO fallback from persisted reset latching.</p>
+        <p class="section-intro">Synced to the <a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md" target="_blank" rel="noopener noreferrer">concurrency matrix</a>, separating temporary KVO fallback from persisted reset latching.</p>
 
         <div class="schematic-stack">
           <figure class="schematic-figure">
-            <div class="diagram-scroll">
-              <svg class="diagram" viewBox="0 0 960 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="page-fsm-title page-fsm-desc">
-                <title id="page-fsm-title">MedVault Watchdog and KVO Latch State Machine</title>
-                <desc id="page-fsm-desc">State transitions across KVO_BOOT, NOMINAL_INFUSING, KVO_FAULT, RESET_RUNNING, and KVO_LATCHED showing temporary supervision fallback versus persisted reset_hold_kvo latching.</desc>
-                <defs>
-                  <marker id="f-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
-                  <marker id="f-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
-                  <marker id="f-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
-                </defs>
-                <rect width="100%" height="100%" fill="#f5f5f5"/>
-                <circle cx="40" cy="128" r="6" fill="#2d3142"/>
-                <line x1="46" y1="128" x2="88" y2="128" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#f-arrow)"/>
-                <line x1="248" y1="128" x2="368" y2="128" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#f-link)"/>
-                <rect x="260" y="108" width="96" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="308" y="117" fill="#2e5aa8" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HOLD==0 LIVE</text>
-                <line x1="544" y1="112" x2="720" y2="112" stroke="#bf4520" stroke-width="1.4" marker-end="url(#f-accent)"/>
-                <rect x="572" y="92" width="120" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="632" y="101" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAULT / HYPOXIA</text>
-                <line x1="720" y1="144" x2="544" y2="144" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#f-arrow)"/>
-                <rect x="576" y="152" width="112" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="632" y="161" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AUTO-RESUME</text>
-                <line x1="168" y1="168" x2="168" y2="296" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#f-accent)"/>
-                <rect x="76" y="224" width="84" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="118" y="233" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LATCH_RESTORE</text>
-                <path d="M 808,168 V 328 Q 808,336 800,336 H 660" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#f-link)"/>
-                <rect x="692" y="344" width="108" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="746" y="353" fill="#2e5aa8" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESET_NORMAL</text>
-                <path d="M 524,296 V 240 Q 524,232 516,232 H 464 Q 456,232 456,224 V 168" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#f-link)"/>
-                <rect x="464" y="212" width="104" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="516" y="221" fill="#2e5aa8" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VERIFIED EOK</text>
-                <line x1="480" y1="320" x2="260" y2="320" stroke="#bf4520" stroke-width="1.4" marker-end="url(#f-accent)"/>
-                <rect x="312" y="300" width="116" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="370" y="309" fill="#bf4520" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAIL / EXPIRE</text>
-                <line x1="260" y1="352" x2="480" y2="352" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#f-arrow)"/>
-                <rect x="312" y="360" width="116" height="12" rx="2" fill="#f5f5f5"/>
-                <text x="370" y="369" fill="#5a6580" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NEW RESET REQ</text>
+            <div class="diagram-wrap">
+              <div class="diagram-scroll scroll-fade">
+                <svg class="diagram" viewBox="0 0 1040 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="page-fsm-title page-fsm-desc">
+                  <title id="page-fsm-title">MedVault Watchdog and KVO Latch State Machine</title>
+                  <desc id="page-fsm-desc">State transitions across KVO_BOOT, NOMINAL_INFUSING, KVO_FAULT, RESET_RUNNING, and KVO_LATCHED showing temporary supervision fallback versus persisted reset_hold_kvo latching.</desc>
+                  <defs>
+                    <marker id="f-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+                    <marker id="f-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+                    <marker id="f-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+                  </defs>
+                  <rect width="100%" height="100%" fill="#f5f5f5"/>
 
-                <rect x="88" y="88" width="160" height="80" rx="8" fill="#f5f5f5"/>
-                <rect x="88" y="88" width="160" height="80" rx="8" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-                <text x="168" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_BOOT</text>
-                <text x="168" y="144" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">1.0 mL/h, load latch</text>
+                  <circle cx="40" cy="128" r="6" fill="#2d3142"/>
+                  <line x1="46" y1="128" x2="88" y2="128" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#f-arrow)"/>
 
-                <rect x="368" y="88" width="176" height="80" rx="8" fill="#f5f5f5"/>
-                <rect x="368" y="88" width="176" height="80" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-                <text x="456" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">NOMINAL_INFUSING</text>
-                <text x="456" y="144" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">10.0 mL/h, gen &gt; active</text>
+                  <line x1="272" y1="128" x2="396" y2="128" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#f-link)"/>
+                  <rect x="284" y="106" width="100" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="334" y="117" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">HOLD==0 LIVE</text>
 
-                <rect x="720" y="88" width="176" height="80" rx="8" fill="#f5f5f5"/>
-                <rect x="720" y="88" width="176" height="80" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-                <text x="808" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_FAULT</text>
-                <text x="808" y="144" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">1.0 mL/h, temp fallback</text>
+                  <line x1="600" y1="112" x2="788" y2="112" stroke="#bf4520" stroke-width="1.5" marker-end="url(#f-accent)"/>
+                  <rect x="628" y="90" width="132" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="694" y="101" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">FAULT / HYPOXIA</text>
 
-                <rect x="76" y="296" width="184" height="80" rx="8" fill="#f5f5f5"/>
-                <rect x="76" y="296" width="184" height="80" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-                <text x="168" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_LATCHED</text>
-                <text x="168" y="352" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">reset_hold_kvo == 1</text>
+                  <line x1="788" y1="144" x2="600" y2="144" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#f-arrow)"/>
+                  <rect x="636" y="152" width="116" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="694" y="163" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">AUTO-RESUME</text>
 
-                <rect x="480" y="296" width="180" height="80" rx="8" fill="#f5f5f5"/>
-                <rect x="480" y="296" width="180" height="80" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-                <text x="570" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">RESET_RUNNING</text>
-                <text x="570" y="352" fill="#4f5d75" font-size="9" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">2.0s apply deadline</text>
+                  <line x1="180" y1="172" x2="180" y2="320" stroke="#bf4520" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#f-accent)"/>
+                  <rect x="64" y="238" width="108" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="118" y="249" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">LATCH_RESTORE</text>
 
-                <line x1="24" y1="412" x2="936" y2="412" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-                <text x="24" y="432" fill="#4f5d75" font-size="8" font-family="'IBM Plex Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
-                <rect x="104" y="424" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-                <text x="124" y="432" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Safe fallback / latched KVO_SAFE state</text>
-                <line x1="352" y1="429" x2="380" y2="429" stroke="#2e5aa8" stroke-width="1.2"/>
-                <text x="388" y="432" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Verified operator / boot transition</text>
-                <line x1="592" y1="429" x2="620" y2="429" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4"/>
-                <text x="628" y="432" fill="#2d3142" font-size="9" font-family="'IBM Plex Sans', system-ui, sans-serif">Conditional auto-resume / follow-up reset</text>
-              </svg>
+                  <!-- NOMINAL_INFUSING -> RESET_RUNNING (repaired missing FSM edge) -->
+                  <path d="M 556,172 V 236 Q 556,244 564,244 H 612 Q 620,244 620,252 V 320" fill="none" stroke="#2e5aa8" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#f-link)"/>
+                  <rect x="572" y="216" width="108" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="626" y="227" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">RESET_NORMAL</text>
+
+                  <!-- RESET_RUNNING -> NOMINAL_INFUSING -->
+                  <path d="M 520,320 V 252 Q 520,244 512,244 H 464 Q 456,244 456,236 V 172" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#f-link)"/>
+                  <rect x="336" y="216" width="112" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="392" y="227" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">VERIFIED EOK</text>
+
+                  <!-- KVO_FAULT -> RESET_RUNNING -->
+                  <path d="M 884,172 V 352 Q 884,360 876,360 H 684" fill="none" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#f-link)"/>
+                  <rect x="732" y="368" width="112" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="788" y="379" fill="#2e5aa8" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">RESET_NORMAL</text>
+
+                  <!-- RESET_RUNNING -> KVO_LATCHED -->
+                  <line x1="484" y1="344" x2="280" y2="344" stroke="#bf4520" stroke-width="1.5" marker-end="url(#f-accent)"/>
+                  <rect x="324" y="322" width="116" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="382" y="333" fill="#bf4520" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">FAIL / EXPIRE</text>
+
+                  <!-- KVO_LATCHED -> RESET_RUNNING -->
+                  <line x1="280" y1="376" x2="484" y2="376" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#f-arrow)"/>
+                  <rect x="320" y="384" width="124" height="14" rx="2" fill="#f5f5f5"/>
+                  <text x="382" y="395" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">NEW RESET REQ</text>
+
+                  <rect x="88" y="84" width="184" height="88" rx="8" fill="#f5f5f5"/>
+                  <rect x="88" y="84" width="184" height="88" rx="8" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+                  <text x="180" y="122" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_BOOT</text>
+                  <text x="180" y="146" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">1.0 mL/h, load latch</text>
+
+                  <rect x="396" y="84" width="204" height="88" rx="8" fill="#f5f5f5"/>
+                  <rect x="396" y="84" width="204" height="88" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.3"/>
+                  <text x="498" y="122" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">NOMINAL_INFUSING</text>
+                  <text x="498" y="146" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">10.0 mL/h, gen &gt; active</text>
+
+                  <rect x="788" y="84" width="192" height="88" rx="8" fill="#f5f5f5"/>
+                  <rect x="788" y="84" width="192" height="88" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="1.3" fill-opacity="0.08"/>
+                  <text x="884" y="122" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_FAULT</text>
+                  <text x="884" y="146" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">1.0 mL/h, temp fallback</text>
+
+                  <rect x="80" y="320" width="200" height="88" rx="8" fill="#f5f5f5"/>
+                  <rect x="80" y="320" width="200" height="88" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="1.3" fill-opacity="0.08"/>
+                  <text x="180" y="358" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">KVO_LATCHED</text>
+                  <text x="180" y="382" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">reset_hold_kvo == 1</text>
+
+                  <rect x="484" y="320" width="200" height="88" rx="8" fill="#f5f5f5"/>
+                  <rect x="484" y="320" width="200" height="88" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.1"/>
+                  <text x="584" y="358" fill="#2d3142" font-size="14" font-weight="600" font-family="'IBM Plex Sans', system-ui, sans-serif" text-anchor="middle">RESET_RUNNING</text>
+                  <text x="584" y="382" fill="#4f5d75" font-size="11" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">2.0s apply deadline</text>
+
+                  <line x1="24" y1="444" x2="1016" y2="444" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.14"/>
+                  <text x="24" y="472" fill="#4f5d75" font-size="10" font-family="'IBM Plex Mono', ui-monospace, monospace" letter-spacing="0.08em">LEGEND</text>
+                  <rect x="100" y="462" width="14" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+                  <text x="122" y="472" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Safe fallback / latched KVO_SAFE</text>
+                  <line x1="364" y1="468" x2="396" y2="468" stroke="#2e5aa8" stroke-width="1.4"/>
+                  <text x="404" y="472" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Verified operator / boot transition</text>
+                  <line x1="652" y1="468" x2="684" y2="468" stroke="#4f5d75" stroke-width="1.3" stroke-dasharray="5,4"/>
+                  <text x="692" y="472" fill="#2d3142" font-size="11" font-family="'IBM Plex Sans', system-ui, sans-serif">Auto-resume / follow-up reset</text>
+                </svg>
+              </div>
+              <p class="scroll-cue" aria-hidden="true">Scroll diagram -&gt;</p>
             </div>
-            <figcaption>Inspired by Simplex (Sha, IEEE Software 2001) and aviation RTA concepts (ASTM F3269-21 public scope), with no certification claims.</figcaption>
+            <figcaption>Inspired by Simplex (Sha, IEEE Software 2001) and aviation RTA concepts (ASTM&#160;F3269&#8209;21 public scope), with no certification claims.</figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <section id="verification" class="band-alt">
+    <section id="verification" class="band-light">
       <div class="container">
         <h2 class="section-heading">Verification matrix</h2>
-        <p class="section-intro">Checks from <code>demo-walkthrough.py --verify</code> on QNX OS 8.0. Zero benchmarks (&sect;4.6(i)).</p>
+        <p class="section-intro">Reproducible checks from <code>python scripts/demo-walkthrough.py --verify</code> on QNX OS 8.0. Zero benchmarks (&sect;4.6(i)).</p>
 
         <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="matrix-caption">
           <table class="evidence-table">
-            <caption id="matrix-caption">Synced to docs/concurrency-state-machine.md</caption>
+            <caption id="matrix-caption">Full evidence in the <a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">concurrency matrix</a></caption>
             <thead>
               <tr>
                 <th scope="col">Scope</th>
@@ -1173,7 +1445,7 @@ code {
               <tr>
                 <th scope="row">UID 1001 &amp; 2000 guard</th>
                 <td data-label="Status"><span class="status-tag verified">Verified</span></td>
-                <td data-label="Result"><code>EACCES</code> on open/devctl; flow stayed 10.0 mL/h.</td>
+                <td data-label="Result"><code>EACCES</code> on open/devctl; nominal flow held unchanged.</td>
               </tr>
               <tr>
                 <th scope="row">Driver SIGSEGV &amp; SLM</th>
@@ -1181,14 +1453,14 @@ code {
                 <td data-label="Result"><code>KVO_SAFE</code> verified; SLM restarted <code>vitals_rm</code> only.</td>
               </tr>
               <tr>
-                <th scope="row">Steps 6c-6f latch</th>
+                <th scope="row">Steps 6c to 6f latch</th>
                 <td data-label="Status"><span class="status-tag verified">Verified</span></td>
                 <td data-label="Result">Offline, <code>EIO</code>, and 2.0 s expiry latched <code>hold=1</code>.</td>
               </tr>
               <tr>
                 <th scope="row">Step 6h stale &amp; SIGSTOP</th>
                 <td data-label="Status"><span class="status-tag verified">Verified</span></td>
-                <td data-label="Result">Held 1.00 mL/h; resumed 10.00 mL/h.</td>
+                <td data-label="Result">Held 1.00 mL/h; resumed 10.00 mL/h (<code>--only-6h</code>).</td>
               </tr>
               <tr>
                 <th scope="row">Step 6i restart</th>
@@ -1201,27 +1473,37 @@ code {
       </div>
     </section>
 
-    <section id="codelab" class="band-light">
+    <section id="codelab" class="band-alt">
       <div class="container">
-        <h2 class="section-heading">Reproduce on Windows</h2>
-        <p class="section-intro">Build with <code>qcc</code> and boot QNX OS 8.0 in QEMU.</p>
-        <div class="mapping-grid">
-          <div class="mapping-block">
-            <h3>1. Build</h3>
-            <p><code>scripts\build-win.cmd</code> builds binaries and <code>secpol.bin</code>.</p>
-          </div>
-          <div class="mapping-block">
-            <h3>2. Boot</h3>
-            <p><code>run-qemu-win.ps1</code> launches QEMU on <code>:8080</code>.</p>
-          </div>
-          <div class="mapping-block">
-            <h3>3. Verify</h3>
-            <p><code>demo-walkthrough.py --verify</code> tests all faults.</p>
-          </div>
-        </div>
+        <h2 class="section-heading">Run on Windows QEMU</h2>
+        <p class="section-intro">Build, boot, deploy, and verify locally.</p>
+
+        <ol class="command-rail">
+          <li class="rail-step">
+            <div class="rail-meta"><h3>1. Build</h3></div>
+            <pre class="rail-cmd" id="cmd-1">set QNX_SDP_ROOT=D:\qnx800 &amp;&amp; scripts\build-win.cmd</pre>
+            <button type="button" class="copy-btn" data-copy-target="cmd-1">Copy</button>
+          </li>
+          <li class="rail-step">
+            <div class="rail-meta"><h3>2. Image &amp; Boot</h3></div>
+            <pre class="rail-cmd" id="cmd-2">qnx_config\image-recipe.cmd &amp;&amp; .\scripts\run-qemu-win.ps1 -Accel tcg</pre>
+            <button type="button" class="copy-btn" data-copy-target="cmd-2">Copy</button>
+          </li>
+          <li class="rail-step">
+            <div class="rail-meta"><h3>3. Deploy</h3></div>
+            <pre class="rail-cmd" id="cmd-3">ssh -p 2222 -i D:\qnx-work\ssh\id_qnx root@127.0.0.1 "/data/medvault/medvault-start.sh"</pre>
+            <button type="button" class="copy-btn" data-copy-target="cmd-3">Copy</button>
+          </li>
+          <li class="rail-step">
+            <div class="rail-meta"><h3>4. Verify</h3></div>
+            <pre class="rail-cmd" id="cmd-4">python scripts\demo-walkthrough.py --verify</pre>
+            <button type="button" class="copy-btn" data-copy-target="cmd-4">Copy</button>
+          </li>
+        </ol>
+
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md">Open companion codelab</a>
-          <a class="btn-link" href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md">Concurrency matrix</a>
+          <a class="btn btn-primary" href="https://github.com/qnx/codelabs/pull/88" target="_blank" rel="noopener noreferrer">Open Codelab PR #88</a>
+          <a class="btn-link" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md" target="_blank" rel="noopener noreferrer">Repo codelab</a>
         </div>
       </div>
     </section>
@@ -1231,16 +1513,16 @@ code {
     <div class="container footer-grid">
       <div>
         <h2 class="footer-heading">Disclaimers &amp; EULA</h2>
-        <p class="footer-text">Educational QNX OS 8.0 QEMU demo using synthetic data only. Not a medical device; no ASTM F3269-21, IEC 62304, ISO 14971, or DO-178C compliance.</p>
-        <p class="footer-text">QNX is a trademark of BlackBerry Limited. No performance benchmarks published (&sect;4.6(i)).</p>
+        <p class="footer-text">Synthetic educational demo only; not a medical device; no ASTM&#160;F3269&#8209;21 or clinical compliance. QNX is a trademark of BlackBerry Limited. Zero benchmarks (&sect;4.6(i)).</p>
       </div>
       <div>
         <h2 class="footer-heading">Artifacts &amp; AI</h2>
-        <p class="footer-text">MIT source and fixed MLP weights. Built with AI assistance under entrant approval; zero runtime AI APIs.</p>
+        <p class="footer-text">MIT source; AI-assisted build under entrant approval; zero runtime AI APIs.</p>
         <ul class="footer-links">
-          <li><a href="https://github.com/janitestkr-collab/medvault/blob/main/README.md">Repository README</a></li>
-          <li><a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md">Concurrency matrix</a></li>
-          <li><a href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md">Windows Codelab</a></li>
+          <li><a href="https://youtu.be/hcWSK4uTl5o" target="_blank" rel="noopener noreferrer">Demo Video</a></li>
+          <li><a href="https://github.com/janitestkr-collab/medvault" target="_blank" rel="noopener noreferrer">GitHub Repo</a></li>
+          <li><a href="https://github.com/qnx/codelabs/pull/88" target="_blank" rel="noopener noreferrer">Codelab PR #88</a></li>
+          <li><a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md" target="_blank" rel="noopener noreferrer">Concurrency matrix</a></li>
         </ul>
       </div>
     </div>
@@ -1250,53 +1532,77 @@ code {
     (function () {
       const tablist = document.querySelector('[role="tablist"]');
       const stage = document.getElementById('explorer-stage');
-      if (!tablist || !stage) return;
+      if (tablist && stage) {
+        const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+        const panels = tabs.map((tab) => document.getElementById(tab.id.replace('tab-', 'panel-')));
 
-      const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
-      const panels = tabs.map((tab) => document.getElementById(tab.id.replace('tab-', 'panel-')));
-
-      function activateTab(nextTab, moveFocus) {
-        tabs.forEach((tab, idx) => {
-          const isSelected = tab === nextTab;
-          tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-          tab.tabIndex = isSelected ? 0 : -1;
-          const panel = panels[idx];
-          if (panel) {
-            if (isSelected) {
-              panel.removeAttribute('hidden');
-              panel.tabIndex = 0;
-            } else {
-              panel.setAttribute('hidden', '');
-              panel.removeAttribute('tabindex');
+        function activateTab(nextTab, moveFocus) {
+          tabs.forEach((tab, idx) => {
+            const isSelected = tab === nextTab;
+            tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            tab.tabIndex = isSelected ? 0 : -1;
+            const panel = panels[idx];
+            if (panel) {
+              if (isSelected) {
+                panel.removeAttribute('hidden');
+                panel.tabIndex = 0;
+              } else {
+                panel.setAttribute('hidden', '');
+                panel.removeAttribute('tabindex');
+              }
             }
-          }
-        });
-        const scenario = nextTab.getAttribute('data-scenario-btn') || 'nominal';
-        stage.setAttribute('data-scenario', scenario);
-        if (moveFocus) {
-          nextTab.focus();
+          });
+          const scenario = nextTab.getAttribute('data-scenario-btn') || 'nominal';
+          stage.setAttribute('data-scenario', scenario);
+          if (moveFocus) nextTab.focus();
+          nextTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
-        nextTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+        tabs.forEach((tab, idx) => {
+          tab.addEventListener('click', () => activateTab(tab, false));
+          tab.addEventListener('keydown', (ev) => {
+            let targetIdx = null;
+            if (ev.key === 'ArrowRight') targetIdx = (idx + 1) % tabs.length;
+            else if (ev.key === 'ArrowLeft') targetIdx = (idx - 1 + tabs.length) % tabs.length;
+            else if (ev.key === 'Home') targetIdx = 0;
+            else if (ev.key === 'End') targetIdx = tabs.length - 1;
+            if (targetIdx !== null) {
+              ev.preventDefault();
+              activateTab(tabs[targetIdx], true);
+            }
+          });
+        });
+
+        panels.forEach((panel, idx) => {
+          if (panel) panel.addEventListener('beforematch', () => activateTab(tabs[idx], false));
+        });
       }
 
-      tabs.forEach((tab, idx) => {
-        tab.addEventListener('click', () => activateTab(tab, false));
-        tab.addEventListener('keydown', (ev) => {
-          let targetIdx = null;
-          if (ev.key === 'ArrowRight') targetIdx = (idx + 1) % tabs.length;
-          else if (ev.key === 'ArrowLeft') targetIdx = (idx - 1 + tabs.length) % tabs.length;
-          else if (ev.key === 'Home') targetIdx = 0;
-          else if (ev.key === 'End') targetIdx = tabs.length - 1;
-          if (targetIdx !== null) {
-            ev.preventDefault();
-            activateTab(tabs[targetIdx], true);
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const target = document.getElementById(btn.getAttribute('data-copy-target'));
+          if (!target) return;
+          const text = target.textContent.trim();
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
           }
+          btn.textContent = 'Copied';
+          btn.setAttribute('data-copied', 'true');
+          setTimeout(() => {
+            btn.textContent = 'Copy';
+            btn.removeAttribute('data-copied');
+          }, 1600);
         });
-      });
-
-      panels.forEach((panel, idx) => {
-        if (!panel) return;
-        panel.addEventListener('beforematch', () => activateTab(tabs[idx], false));
       });
     })();
   </script>

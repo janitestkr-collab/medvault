@@ -1,0 +1,87 @@
+1
+00:00:00,550 --> 00:00:08,626
+MedVault is an educational infusion safety interlock running on QNX 8.0 in Windows QEMU with synthetic data.
+
+2
+00:00:09,396 --> 00:00:14,850
+What happens if a sensor driver crashes, or an on-device AI recommends an unsafe infusion rate?
+
+3
+00:00:15,190 --> 00:00:21,834
+Five isolated QNX processes separate synthetic vitals, pump control, and an unprivileged advisor.
+
+4
+00:00:22,934 --> 00:00:30,458
+Inspired by Simplex and aviation runtime assurance, the root control plane isolates the AI behind a secpol mount boundary.
+
+5
+00:00:31,178 --> 00:00:37,951
+This live architecture view displays active QNX 8.0 PIDs and real-time pump telemetry.
+
+6
+00:00:38,291 --> 00:00:43,490
+The supervisor runs at SCHED_FIFO 30 over native MsgSend and devctl channels.
+
+7
+00:00:44,590 --> 00:00:50,588
+In the QNX shell, getfacl confirms read-only pump permissions for non-owners under secpol.
+
+8
+00:00:51,238 --> 00:00:57,708
+Scrolling down, pidin confirms SCHED_FIFO 30 while slog2 mirrors every SHA-256 audit event.
+
+9
+00:00:58,738 --> 00:01:04,059
+Next, a rogue UID 2000 process attempts 150 milliliters per hour on the pump.
+
+10
+00:01:04,399 --> 00:01:10,431
+Both open and devctl fail with EACCES, logging AUTH_DENY while flow stays nominal.
+
+11
+00:01:11,531 --> 00:01:18,754
+With microkernel isolation, a driver crash stays contained while QNX SLM restarts only the failed process.
+
+12
+00:01:19,684 --> 00:01:26,876
+Sending SIGSEGV to vitals_rm flags vitals offline, locking the pump to KVO_SAFE and logging FAULT_KVO.
+
+13
+00:01:27,946 --> 00:01:33,939
+QNX SLM restarts vitals_rm with a new highlighted PID and logs the restart event.
+
+14
+00:01:34,278 --> 00:01:40,385
+Pump and safety PIDs stay untouched, and nominal 10.0 flow resumes on healthy vitals.
+
+15
+00:01:41,415 --> 00:01:48,395
+Under synthetic hypoxia at 83 percent SpO2, the supervisor independently enforces KVO_SAFE mode.
+
+16
+00:01:49,495 --> 00:01:57,254
+Now the core boundary proof: a pure-C 8-8-3 MLP with 99 synthetic weights runs fail-closed as UID 1001.
+
+17
+00:01:57,924 --> 00:02:03,503
+Injecting synthetic drift triggers the on-device MLP to recommend 22 milliliters per hour.
+
+18
+00:02:03,843 --> 00:02:10,672
+Even below the 25.0 cap, the AI stays advisory only, and the pump remains at 10.0.
+
+19
+00:02:11,652 --> 00:02:17,560
+Running test_ai_boundary forces UID 1001 to attempt both write-open and devctl on the pump.
+
+20
+00:02:17,900 --> 00:02:24,625
+Both fail with EACCES, recording AUTH_DENY and printing PASS: AI advisory cannot actuate the pump.
+
+21
+00:02:25,895 --> 00:02:33,342
+Resetting restores nominal flow, with all 12 SHA-256 audit entries verified valid and zero spurious stalls.
+
+22
+00:02:34,342 --> 00:02:43,950
+MedVault is MIT open source with an interactive guide and Windows QEMU Codelab. Synthetic educational demo only; not a medical device.

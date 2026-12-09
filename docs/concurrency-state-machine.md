@@ -2,7 +2,7 @@
 
 This document details the supervision, timeout, cancellation, stale-sensor, and restart-recovery state machines across `med_safetyd`, `pump_rm`, and `med_advisor` running on **QNX OS 8.0** in QEMU, followed by a line-by-line **`Verified` / `Code-backed` / `Unverified`** matrix for the **Steps 6c–6i** recovery and concurrency paths.
 
-> **Other core claims outside Steps 6c–6i**: UID `1001`/`2000` direct-write rejections (`EACCES`) and fail-closed privilege drops are evidenced in `verify-v7.log` lines 21–27, 48–55, 72–105; live dashboard synchronization is evidenced in `media/medvault-live-demo.mp4` (`2:38`, SHA-256 `73331bf5466d66fddaaccebe9c8567a8396edc25ca7a0dd3cf95bce9a1129031`); deterministic synthetic weights are evidenced by `python -B ml/verify_weights.py`.
+> **Other core claims outside Steps 6c–6i**: UID `1001`/`2000` direct-write rejections (`EACCES`) and fail-closed privilege drops are reproducible via `python scripts/demo-walkthrough.py --verify` (Steps 1–5; local run archive `verify-v7.log` lines 21–27, 48–55, 72–105); live dashboard synchronization is demonstrated in the public YouTube demo ([`https://youtu.be/hcWSK4uTl5o`](https://youtu.be/hcWSK4uTl5o)) alongside the archived baseline capture `media/medvault-live-demo.mp4` (`2:38`, SHA-256 `73331bf5466d66fddaaccebe9c8567a8396edc25ca7a0dd3cf95bce9a1129031`); deterministic synthetic weights are verified by `python -B ml/verify_weights.py`.
 
 ---
 
@@ -102,7 +102,7 @@ stateDiagram-v2
 
 ## 4. Steps 6c–6i Recovery & Concurrency Evidence Matrix
 
-This table maps the **Steps 6c–6i** recovery and concurrency claims against `verify-v7.log` (`SHA-256 8a9ff9c134c1f6c29da16a7f99ffc3cf8512edd13c3ab1c977b87e67f139f047`, 73 PASS / 0 FAIL) and the Step 6h measured-flow re-verification log `verify-6h-v8.log` (`SHA-256 1b4c8aea18e733539bceb157ebf1ad94309d5f31b4f4f7416cc52842e99f6205`, 5 PASS / 0 FAIL, identical 6 deployed binary SHA-256s). Every row tags what is **`Verified`**, **`Code-backed`**, and **`Unverified`**.
+This table maps the **Steps 6c–6i** recovery and concurrency claims against reproducible runs of `python scripts/demo-walkthrough.py --verify` (local capture `verify-v7.log`, `SHA-256 8a9ff9c134c1f6c29da16a7f99ffc3cf8512edd13c3ab1c977b87e67f139f047`, 73 PASS / 0 FAIL) and `python scripts/demo-walkthrough.py --verify --only-6h` (local Step 6h measured-flow capture `verify-6h-v8.log`, `SHA-256 1b4c8aea18e733539bceb157ebf1ad94309d5f31b4f4f7416cc52842e99f6205`, 5 PASS / 0 FAIL, identical 6 deployed binary SHA-256s). Every row tags what is **`Verified`**, **`Code-backed`**, and **`Unverified`**.
 
 | Step | Claim Scope | Status | Observed Evidence (`verify-v7.log` / `verify-6h-v8.log`) | Unverified / Scoped Boundary |
 |---|---|---|---|---|
