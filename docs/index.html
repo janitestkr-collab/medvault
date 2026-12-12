@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
   <style>
 /* Hallmark · genre: modern-minimal · theme: custom (IBM Carbon anchor) · shape: technical-walkthrough · hero: stage · nav: inline · footer: inverse · surface: absolute · job: explore */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · anchored on flat IBM Carbon hairlines with real QNX OS 8.0 captures, 4-step copyable command rail, single-row mobile header, and repaired fault-explorer graph */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · anchored on flat IBM Carbon hairlines with real QNX OS 8.0 captures, 4-step Windows QEMU guide rail, single-row mobile header, and repaired fault-explorer graph */
 /* Hallmark · waive 42 · single-row top bar and compact two-column inverse footer · technical reference walkthrough needs direct section jumps and mandatory EULA legal attribution */
 /* Hallmark · dismissed 58 · four of five fault-explorer tab panels are hidden at rest and inline SVG labels are schematic nodes */
 
@@ -795,6 +795,37 @@ p {
   min-width: 0;
 }
 
+.rail-summary {
+  margin: var(--space-0);
+  font-size: var(--text-small);
+  color: var(--ink-muted);
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.rail-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 112px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.rail-link:hover {
+  background-color: var(--ink-primary);
+  color: var(--ink-inverse);
+}
+
 .copy-btn {
   min-height: 44px;
   min-width: 76px;
@@ -913,6 +944,14 @@ p {
   .site-footer {
     padding-block: var(--space-12);
   }
+
+  .rail-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail-link {
+    justify-self: start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -922,6 +961,7 @@ p {
 
   .btn,
   .copy-btn,
+  .rail-link,
   .sim-node,
   .sim-edge {
     transition: none;
@@ -1259,7 +1299,7 @@ p {
                   <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> 10.0 mL/h</dd></div>
                   <div class="state-row"><dt>AI class</dt><dd><code>NOMINAL</code> (UID 1001)</dd></div>
                   <div class="state-row"><dt>Mount ACL</dt><dd><code>u::rw g::r o::r</code></dd></div>
-                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">Steps 1 to 2</a>)</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#step-5-run-the-interactive-demo-scenarios" target="_blank" rel="noopener noreferrer">Step 5 guide</a>)</dd></div>
                 </dl>
               </div>
             </div>
@@ -1271,7 +1311,7 @@ p {
                 <dl class="state-list">
                   <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> (unchanged)</dd></div>
                   <div class="state-row"><dt>AI output</dt><dd class="tone-safety"><code>ESCALATION_DRIFT</code> (22.0 mL/h)</dd></div>
-                  <div class="state-row"><dt>Kernel guard</dt><dd class="tone-safety"><code>EACCES</code> (13) on open and devctl</dd></div>
+                  <div class="state-row"><dt>Access guard</dt><dd class="tone-safety"><code>pump_rm</code> checks caller effective UID; <code>EACCES</code> (13) on open and devctl</dd></div>
                   <div class="state-row"><dt>Reproduce</dt><dd><code>/data/medvault/bin/test_ai_boundary</code></dd></div>
                 </dl>
               </div>
@@ -1284,8 +1324,8 @@ p {
                 <dl class="state-list">
                   <div class="state-row"><dt>Safe flow</dt><dd class="tone-safety"><code>KVO_SAFE</code> 1.0 mL/h</dd></div>
                   <div class="state-row"><dt>PID continuity</dt><dd class="tone-nominal"><code>pump_rm</code> and <code>med_safetyd</code> unchanged</dd></div>
-                  <div class="state-row"><dt>Audit trail</dt><dd><code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code>, <code>RESUME</code></dd></div>
-                  <div class="state-row"><dt>Reproduce</dt><dd><code>demo-walkthrough.py --verify</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/docs/concurrency-state-machine.md#4-steps-6c6i-recovery--concurrency-evidence-matrix" target="_blank" rel="noopener noreferrer">Step 4</a>)</dd></div>
+                  <div class="state-row"><dt>Audit trail</dt><dd><code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code> (10.0 mL/h restored)</dd></div>
+                  <div class="state-row"><dt>Reproduce</dt><dd><code>slay -s SEGV vitals_rm</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#2-sending-sigsegv-to-vitals_rm" target="_blank" rel="noopener noreferrer">SIGSEGV guide</a>)</dd></div>
                 </dl>
               </div>
             </div>
@@ -1455,7 +1495,7 @@ p {
               <tr>
                 <th scope="row">Steps 6c to 6f latch</th>
                 <td data-label="Status"><span class="status-tag verified">Verified</span></td>
-                <td data-label="Result">Offline, <code>EIO</code>, and 2.0 s expiry latched <code>hold=1</code>.</td>
+                <td data-label="Result">6c deny, 6d 0 <code>INFUSING</code> (latch code-backed), 6e/6f <code>hold=1</code>.</td>
               </tr>
               <tr>
                 <th scope="row">Step 6h stale &amp; SIGSTOP</th>
@@ -1476,28 +1516,28 @@ p {
     <section id="codelab" class="band-alt">
       <div class="container">
         <h2 class="section-heading">Run on Windows QEMU</h2>
-        <p class="section-intro">Build, boot, deploy, and verify locally.</p>
+        <p class="section-intro">Image, compile, SCP-deploy, and verify.</p>
 
         <ol class="command-rail">
           <li class="rail-step">
-            <div class="rail-meta"><h3>1. Build</h3></div>
-            <pre class="rail-cmd" id="cmd-1">set QNX_SDP_ROOT=D:\qnx800 &amp;&amp; scripts\build-win.cmd</pre>
-            <button type="button" class="copy-btn" data-copy-target="cmd-1">Copy</button>
+            <div class="rail-meta"><h3>1. Image &amp; Boot</h3></div>
+            <p class="rail-summary">SSH key <code>id_qnx</code> + <code>mkqnximage</code> + QEMU <code>-accel tcg</code></p>
+            <a class="rail-link" aria-label="Open Step 1 image and boot guide" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#step-1-generate-and-boot-a-lean-qnx-80-x86_64-qemu-image-on-windows" target="_blank" rel="noopener noreferrer">Guide</a>
           </li>
           <li class="rail-step">
-            <div class="rail-meta"><h3>2. Image &amp; Boot</h3></div>
-            <pre class="rail-cmd" id="cmd-2">qnx_config\image-recipe.cmd &amp;&amp; .\scripts\run-qemu-win.ps1 -Accel tcg</pre>
-            <button type="button" class="copy-btn" data-copy-target="cmd-2">Copy</button>
+            <div class="rail-meta"><h3>2. Compile</h3></div>
+            <p class="rail-summary"><code>QNX_SDP_ROOT</code> + <code>scripts\build-win.cmd</code> (9 binaries + <code>secpol.bin</code>)</p>
+            <a class="rail-link" aria-label="Open Step 3 cross-compile guide" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#step-3-cross-compile-binaries-and-compile-the-secpol-policy" target="_blank" rel="noopener noreferrer">Guide</a>
           </li>
           <li class="rail-step">
-            <div class="rail-meta"><h3>3. Deploy</h3></div>
-            <pre class="rail-cmd" id="cmd-3">ssh -p 2222 -i D:\qnx-work\ssh\id_qnx root@127.0.0.1 "/data/medvault/medvault-start.sh"</pre>
-            <button type="button" class="copy-btn" data-copy-target="cmd-3">Copy</button>
+            <div class="rail-meta"><h3>3. SCP Deploy</h3></div>
+            <p class="rail-summary"><code>scp</code> binaries, <code>slm</code>, <code>libexpat.so.2</code>, <code>secpol.bin</code>, <code>medvault-start.sh</code>; start SLM</p>
+            <a class="rail-link" aria-label="Open Step 4 Windows QEMU deploy guide" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#step-4-deploy-to-datamedvault-and-launch-under-qnx-slm" target="_blank" rel="noopener noreferrer">Guide</a>
           </li>
           <li class="rail-step">
             <div class="rail-meta"><h3>4. Verify</h3></div>
-            <pre class="rail-cmd" id="cmd-4">python scripts\demo-walkthrough.py --verify</pre>
-            <button type="button" class="copy-btn" data-copy-target="cmd-4">Copy</button>
+            <p class="rail-summary"><code>demo-walkthrough.py --key &lt;id_qnx&gt; --verify</code></p>
+            <a class="rail-link" aria-label="Open Step 5 demo and verify guide" href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#step-5-run-the-interactive-demo-scenarios" target="_blank" rel="noopener noreferrer">Guide</a>
           </li>
         </ol>
 
