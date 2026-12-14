@@ -3,484 +3,1320 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MedVault — AI Advisory That Cannot Actuate (QNX OS 8.0)</title>
+<title>MedVault — Live Safety Interlock Console</title>
+<meta name="description" content="MedVault live safety interlock console running on QNX OS 8.0 in QEMU. Educational simulation, not a medical device.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308090a'/%3E%3Crect x='4' y='4' width='24' height='24' rx='4' fill='none' stroke='%235e6ad2' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2327a644'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #0b1017; --card: #131b26; --panel: #0e151f; --border: #243247; --fg: #e6edf5;
-    --dim: #8b9bb4; --green: #2ee59d; --amber: #ffb84d; --red: #ff5c6c; --cyan: #4cc9f0; --purple: #b388ff;
+    --canvas: #08090a;
+    --shell: #0b0c0e;
+    --surface: #0f1011;
+    --surface-raised: #141517;
+    --surface-terminal: #090a0c;
+    --hairline: #23252a;
+    --hairline-subtle: #1a1c21;
+    --hairline-strong: #32353d;
+
+    --ink: #f7f8f8;
+    --ink-secondary: #d0d6e0;
+    --ink-muted: #8a8f98;
+
+    --primary: #5e6ad2;
+    --primary-hover: #535fbe;
+    --on-primary: #ffffff;
+
+    --emerald: #27a644;
+    --crimson: #ef4444;
+    --amber: #e5a93c;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, sans-serif; }
-  body { background: var(--bg); color: var(--fg); padding: 10px 14px; line-height: 1.32; }
-  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 7px; margin-bottom: 8px; gap: 10px; }
-  .brand h1 { font-size: 16.5px; letter-spacing: 0.2px; }
-  .brand small { color: var(--dim); font-size: 10.5px; display: block; margin-top: 1px; }
-  .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-  .tabs { display: flex; gap: 5px; }
-  .tab { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: #141f2e; color: var(--dim); font-size: 11px; font-weight: 600; cursor: pointer; }
-  .tab.active { border-color: var(--cyan); color: #ffffff; background: #163047; }
-  .badges { display: flex; gap: 5px; flex-wrap: wrap; }
-  .badge { padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); background: var(--card); }
-  .badge.ok { border-color: var(--green); color: var(--green); }
-  .badge.warn { border-color: var(--amber); color: var(--amber); }
-  .badge.crit { border-color: var(--red); color: var(--red); }
-  .badge.ai { border-color: var(--purple); color: var(--purple); }
-  .procs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 8px; }
-  .proc { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; font-size: 10.5px; transition: border-color 0.25s; }
-  .proc.changed { border-color: var(--amber); background: #261e12; }
-  .proc.ai-box { border-color: #4f3a7a; }
-  .proc .pname { font-weight: 700; font-family: Consolas, monospace; color: var(--cyan); display: flex; justify-content: space-between; }
-  .proc .pid { font-family: Consolas, monospace; font-size: 13px; font-weight: 700; margin: 1px 0; }
-  .proc .role { color: var(--dim); font-size: 9.8px; }
-  .view { display: none; }
-  .view.active { display: block; }
-  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 9px; margin-bottom: 8px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
-  .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--cyan); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 6px; }
-  .metric { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
-  .metric .label { font-size: 9.5px; color: var(--dim); text-transform: uppercase; }
-  .metric .val { font-size: 20px; font-weight: 700; font-family: Consolas, monospace; }
-  canvas { width: 100%; height: 68px; background: #070b10; border: 1px solid var(--border); border-radius: 6px; display: block; }
-  .pump-status { padding: 7px 9px; border-radius: 7px; margin-bottom: 7px; border: 1px solid var(--border); background: var(--panel); }
-  .pump-mode { font-size: 18px; font-weight: 800; font-family: Consolas, monospace; }
-  .mode-INFUSING { color: var(--green); }
-  .mode-KVO_SAFE { color: var(--amber); }
-  .mode-ESTOP { color: var(--red); }
-  .ai-panel { background: #101325; border: 1px solid #493878; border-radius: 7px; padding: 7px 9px; font-size: 10.5px; }
-  .ai-panel.alert { border-color: var(--amber); background: #211910; }
-  .ai-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; }
-  .ai-metrics { display: flex; gap: 10px; font-family: Consolas, monospace; font-size: 10.5px; margin-bottom: 3px; color: #dbe7f5; flex-wrap: wrap; }
-  .pill { padding: 1px 7px; border-radius: 999px; font-size: 9.8px; font-weight: 700; font-family: Consolas, monospace; border: 1px solid var(--border); }
-  .pill.nom { border-color: var(--green); color: var(--green); }
-  .pill.warn { border-color: var(--amber); color: var(--amber); }
-  .pill.crit { border-color: var(--red); color: var(--red); }
-  .controls { display: flex; gap: 5px; flex-wrap: wrap; }
-  button.ctrl { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: #1a2638; color: var(--fg); font-weight: 600; cursor: pointer; font-size: 10.5px; }
-  button.ctrl.danger { border-color: var(--red); color: #ffd4d9; background: #2c1319; }
-  button.ctrl.warn { border-color: var(--amber); color: #ffe5be; background: #2d2210; }
-  button.ctrl.ai { border-color: var(--purple); color: #e9ddff; background: #24193c; }
-  button.ctrl.ok { border-color: var(--green); color: #d5ffef; background: #102a21; }
-  .mono-box { font-family: Consolas, monospace; font-size: 10.2px; overflow-y: auto; background: #070b10; border: 1px solid var(--border); border-radius: 6px; padding: 7px; white-space: pre-wrap; color: #d8e2ef; }
-  .audit-row { padding: 2px 0; border-bottom: 1px solid #16202e; }
-  .fault-out { margin-top: 6px; font-family: Consolas, monospace; font-size: 10.2px; color: var(--green); white-space: pre-wrap; height: 96px; overflow-y: auto; background: #070b10; border: 1px solid var(--border); border-radius: 5px; padding: 6px; }
-  /* Architecture tab */
-  .arch-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 8px; }
-  .plane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-  .plane.trusted { border-color: #26604d; }
-  .plane.untrusted { border-color: #6a4ca8; background: #111326; }
-  .plane h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 8px; }
-  .node-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }
-  .node { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font-size: 10.8px; }
-  .node .ntitle { font-family: Consolas, monospace; font-weight: 700; color: var(--cyan); font-size: 12px; }
-  .node .nmeta { color: var(--dim); font-size: 10px; margin-top: 2px; }
-  .boundary-bar { background: #2c1319; border: 1px solid var(--red); border-radius: 7px; padding: 8px 10px; font-size: 11px; color: #ffd9de; margin-top: 8px; font-family: Consolas, monospace; }
-  .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .why-card { background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 10.8px; }
-  .why-card strong { color: var(--cyan); display: block; margin-bottom: 3px; font-size: 11.2px; }
-  /* Shell tab */
-  .shell-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 9px; }
-  .disclaimer { font-size: 9.8px; color: var(--dim); text-align: center; margin-top: 4px; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    background-color: var(--canvas);
+    color: var(--ink);
+    color-scheme: dark;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 24px 16px;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .console-shell {
+    width: 100%;
+    max-width: 1560px;
+    background: var(--shell);
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Row 1: Header */
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 28px;
+    border-bottom: 1px solid var(--hairline-subtle);
+    background: var(--shell);
+  }
+
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .wordmark {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+
+  .env-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px;
+    border-radius: 7px;
+    background: var(--surface-raised);
+    border: 1px solid var(--hairline);
+    color: var(--ink-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+    border-radius: 9999px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    color: var(--ink-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .topbar-right {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+    background: var(--ink-muted);
+  }
+  .dot-ok { background: var(--emerald); }
+  .dot-crit { background: var(--crimson); }
+  .dot-warn { background: var(--amber); }
+
+  /* Buttons */
+  .btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 15px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-raised);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), opacity 140ms var(--ease);
+  }
+
+  .btn:hover:not(:disabled) {
+    background: #1b1d21;
+    border-color: #424650;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+    font-weight: 550;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+  }
+
+  .btn-ghost {
+    min-height: 30px;
+    padding: 0 11px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    background: transparent;
+    border-color: var(--hairline);
+    color: var(--ink-secondary);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-raised);
+    border-color: var(--hairline-strong);
+    color: var(--ink);
+  }
+
+  /* Main body */
+  .console-body {
+    padding: 20px 28px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Row 2: Hero Telemetry Card */
+  .hero-card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 22px 26px;
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.15fr);
+    gap: 24px;
+    align-items: center;
+  }
+
+  .hero-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 7px;
+    background: #17181c;
+    border: 1px solid var(--hairline);
+    color: var(--ink-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+  }
+
+  .rate-display {
+    font-family: var(--font-mono);
+    font-size: clamp(2.65rem, 4.4vw, 4.1rem);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pump-meta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pump-meta .muted {
+    color: var(--ink-muted);
+  }
+
+  .pump-submeta {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hero-right {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .vitals-strip {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 20px;
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vital-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .vital-label {
+    color: var(--ink-muted);
+    font-size: 12.5px;
+  }
+
+  .vital-val {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .vital-val.crit {
+    color: var(--crimson);
+  }
+
+  .vital-val.dim {
+    color: var(--ink-muted);
+  }
+
+  .ecg-wrap {
+    position: relative;
+    width: 100%;
+    height: 136px;
+    border-radius: 8px;
+    background: var(--surface-terminal);
+    border: 1px solid var(--hairline-subtle);
+    overflow: hidden;
+  }
+
+  #ecg-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Row 3: 3-Row Process & Security Ledger */
+  .ledger-card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .ledger-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.95fr) minmax(260px, 1.25fr);
+    align-items: center;
+    gap: 16px;
+    padding: 13px 22px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledger-row + .ledger-row {
+    border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .ledger-left {
+    color: var(--ink);
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .ledger-left .muted {
+    color: var(--ink-muted);
+    font-size: 12.5px;
+  }
+
+  .ledger-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: var(--ink-secondary);
+    min-width: 0;
+  }
+
+  .ledger-right .text-crit {
+    color: #f87171;
+  }
+
+  .ledger-right .text-ok {
+    color: var(--ink);
+  }
+
+  .ledger-right .text-muted {
+    color: var(--ink-muted);
+  }
+
+  /* Row 4: Action + Tab Bar */
+  .action-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 28px;
+    border-top: 1px solid var(--hairline-subtle);
+    background: var(--shell);
+    flex-wrap: wrap;
+  }
+
+  .primary-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .tablist {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .tab-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 8px 13px;
+    color: var(--ink-muted);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    position: relative;
+    transition: color 140ms var(--ease), background-color 140ms var(--ease);
+  }
+
+  .tab-btn:hover {
+    color: var(--ink-secondary);
+  }
+
+  .tab-btn[aria-selected="true"] {
+    color: var(--ink);
+    background: var(--surface-raised);
+    border-color: var(--hairline);
+  }
+
+  /* Tab Panels */
+  .panel-drawer {
+    padding: 0 28px 20px;
+    background: var(--shell);
+  }
+
+  .tabpanel[hidden] {
+    display: none;
+  }
+
+  .sub-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .sub-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .sub-label {
+    font-size: 12px;
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+  }
+
+  .terminal-box {
+    background: var(--surface-terminal);
+    border: 1px solid var(--hairline);
+    border-radius: 9px;
+    padding: 12px 15px;
+    font-family: var(--font-mono);
+    font-size: 12.2px;
+    line-height: 1.5;
+    color: var(--ink-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    height: 176px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .terminal-box.status-ok { color: #c7f0d2; }
+  .terminal-box.status-warn { color: #f4d8a8; }
+  .terminal-box.status-err { color: #fca5a5; }
+
+  .audit-list {
+    background: var(--surface-terminal);
+    border: 1px solid var(--hairline);
+    border-radius: 9px;
+    padding: 8px 14px;
+    font-family: var(--font-mono);
+    font-size: 12.2px;
+    line-height: 1.55;
+    color: var(--ink-secondary);
+    overflow-y: auto;
+    height: 216px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .audit-row {
+    padding: 4px 0;
+    border-bottom: 1px solid var(--hairline-subtle);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .audit-row:last-child { border-bottom: none; }
+
+  .shell-split {
+    display: grid;
+    grid-template-columns: 1.38fr 1fr;
+    gap: 14px;
+  }
+
+  .shell-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .pane-title {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    letter-spacing: 0.02em;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .shell-primary {
+    height: 332px;
+  }
+
+  .shell-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .shell-sub-top {
+    height: 144px;
+  }
+
+  .shell-sub-bot {
+    height: 158px;
+  }
+
+  /* Footer */
+  .site-footer {
+    width: 100%;
+    max-width: 1560px;
+    text-align: center;
+    padding: 12px 8px 2px;
+    color: var(--ink-muted);
+    font-size: 12.5px;
+  }
+
+  /* Compact desktop height adjustment for 960px viewports */
+  @media (max-height: 980px) and (min-width: 901px) {
+    body { padding: 10px 18px 8px; }
+    .topbar { padding: 12px 24px; }
+    .console-body { padding: 14px 24px 12px; gap: 11px; }
+    .hero-card { padding: 16px 22px; }
+    .ecg-wrap { height: 118px; }
+    .ledger-row { padding: 10px 20px; }
+    .action-bar { padding: 10px 24px; }
+    .panel-drawer { padding: 0 24px 14px; }
+    .terminal-box { height: 174px; }
+    .shell-primary { height: 314px; }
+    .shell-sub-top { height: 136px; }
+    .shell-sub-bot { height: 148px; }
+  }
+
+  /* Tablet & Mobile */
+  @media (max-width: 900px) {
+    .topbar {
+      grid-template-columns: 1fr auto;
+      padding: 14px 18px;
+    }
+    .topbar-center {
+      grid-column: 1 / -1;
+      order: 3;
+    }
+    .hero-card {
+      grid-template-columns: 1fr;
+      padding: 18px;
+    }
+    .vitals-strip {
+      justify-content: flex-start;
+    }
+    .ledger-row {
+      grid-template-columns: 1fr;
+      gap: 4px;
+      padding: 12px 16px;
+    }
+    .shell-split {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 600px) {
+    body { padding: 10px 10px 14px; }
+    .console-shell { border-radius: 12px; }
+    .topbar { padding: 12px 14px; gap: 10px; }
+    .console-body { padding: 14px; gap: 12px; }
+    .action-bar { padding: 12px 14px; gap: 12px; }
+    .panel-drawer { padding: 0 14px 14px; }
+    .btn, .tab-btn { min-height: 44px; }
+    .btn-ghost { min-height: 40px; }
+    .status-pill { width: 100%; justify-content: center; font-size: 12px; }
+    .env-pill { font-size: 11.5px; padding: 3px 9px; }
+    .ecg-wrap { height: 108px; }
+    .rate-display { font-size: 2.5rem; }
+    .pump-meta { font-size: 12px; }
+    .ledger-row { font-size: 12.5px; }
+    .primary-actions, .tablist { width: 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <h1>MedVault — AI Advisory That Cannot Actuate</h1>
-    <small>Running on QNX OS 8.0.0 x86_64 (QEMU) • Resource Managers • MsgSend • secpol • SLM • Pure-C MLP</small>
-  </div>
-  <div class="header-right">
-    <div class="tabs">
-      <button id="tab-monitor" class="tab active" onclick="setTab('monitor')">1. Live Monitor</button>
-      <button id="tab-arch" class="tab" onclick="setTab('arch')">2. Architecture &amp; Why RTOS</button>
-      <button id="tab-shell" class="tab" onclick="setTab('shell')">3. Live QNX Shell</button>
-    </div>
-    <div class="badges">
-      <span id="b-conn" class="badge warn">CONNECTING...</span>
-      <span id="b-secpol" class="badge warn">SECPOL FILE: CHECKING...</span>
-      <span id="b-chain" class="badge warn">AUDIT RING: CHECKING...</span>
-    </div>
-  </div>
-</header>
-
-<section class="procs">
-  <div class="proc" id="card-vitals"><div class="pname"><span>vitals_rm</span><span>UID 0</span></div><div class="pid" id="pid-vitals">PID —</div><div class="role">/dev/med/vitals • 100ms Pulse</div></div>
-  <div class="proc" id="card-pump"><div class="pname"><span>pump_rm</span><span>UID 0</span></div><div class="pid" id="pid-pump">PID —</div><div class="role">/dev/med/pump • secpol + UID 0 Guard</div></div>
-  <div class="proc" id="card-safety"><div class="pname"><span>med_safetyd</span><span>FIFO 30</span></div><div class="pid" id="pid-safety">PID —</div><div class="role">Safety Interlock • Pump Control Client</div></div>
-  <div class="proc" id="card-bb"><div class="pname"><span>blackbox_rm</span><span>UID 0</span></div><div class="pid" id="pid-bb">PID —</div><div class="role">/dev/med/blackbox • SHA-256 (&lt;=128)</div></div>
-  <div class="proc ai-box" id="card-adv"><div class="pname" style="color:var(--purple)"><span>med_advisor</span><span id="uid-adv">UID 1001</span></div><div class="pid" id="pid-adv">PID —</div><div class="role">RR 8 • Pure-C 8-8-3 MLP (Read-Only)</div></div>
-</section>
-
-<!-- VIEW 1: LIVE SAFETY MONITOR -->
-<div id="view-monitor" class="view active">
-  <div class="grid">
-    <div class="card">
-      <h2>Synthetic Vitals (/dev/med/vitals) <span><span id="vitals-mode-pill" class="pill nom">NOMINAL</span> &nbsp;<span id="seq-lbl">seq #0</span></span></h2>
-      <div class="metrics">
-        <div class="metric"><div class="label">Heart Rate</div><div class="val" id="m-hr" style="color:var(--green)">--</div></div>
-        <div class="metric"><div class="label">SpO2 (%)</div><div class="val" id="m-spo2" style="color:var(--cyan)">--</div></div>
-        <div class="metric"><div class="label">Blood Pressure</div><div class="val" id="m-bp" style="font-size:18px">--/--</div></div>
+  <main class="console-shell" aria-label="MedVault QNX OS 8.0 Live Safety Console">
+    <header class="topbar">
+      <div class="brand-group">
+        <h1 class="wordmark">MedVault</h1>
+        <span class="env-pill">
+          <span id="conn-dot" class="dot dot-warn" aria-hidden="true"></span>
+          <span id="conn-label">Runs on QNX OS 8.0 · Simulation</span>
+        </span>
       </div>
-      <canvas id="ecg" width="680" height="68"></canvas>
+
+      <div class="topbar-center">
+        <span id="secpol-chain-pill" class="status-pill" aria-live="polite">
+          secpol ACL Checking · Chain Checking
+        </span>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-reset" type="button" class="btn" data-action="reset">Reset Nominal</button>
+      </div>
+    </header>
+
+    <div class="console-body">
+      <!-- Hero Focal Card -->
+      <section class="hero-card" aria-label="Infusion Interlock and Live Synthetic Vitals">
+        <div class="hero-left">
+          <span id="pump-mode-badge" class="mode-badge">INFUSING · Nominal</span>
+          <div id="pump-rate-hero" class="rate-display" aria-live="polite">10.0 mL/h</div>
+          <div class="pump-meta">
+            <span id="pump-dot" class="dot dot-ok" aria-hidden="true"></span>
+            <span id="pump-meta-text">pump_rm · PID — UNCHANGED</span>
+          </div>
+          <div id="pump-submeta-text" class="pump-submeta">
+            med_safetyd PID — (FIFO 30) · Total 0.000 mL · KVO transitions: 0
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <div class="vitals-strip" aria-label="Synthetic patient vitals">
+            <span class="vital-item"><span class="vital-label">HR</span><span id="v-hr" class="vital-val">-- bpm</span></span>
+            <span class="vital-item"><span class="vital-label">SpO2</span><span id="v-spo2" class="vital-val">--%</span></span>
+            <span class="vital-item"><span class="vital-label">BP</span><span id="v-bp" class="vital-val">--/--</span></span>
+          </div>
+          <div class="ecg-wrap">
+            <canvas id="ecg-canvas" role="img" aria-label="Live synthetic ECG waveform from /dev/med/vitals"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3-Row Process & Security Ledger -->
+      <section class="ledger-card" aria-label="Isolated QNX OS 8.0 Processes">
+        <div class="ledger-row" id="row-vitals">
+          <div class="ledger-left">
+            <span>vitals_rm</span>
+            <span class="muted">(UID 0 · /dev/med/vitals)</span>
+          </div>
+          <div class="ledger-right" id="ledger-vitals">
+            <span class="dot dot-ok" aria-hidden="true"></span>
+            <span>PID — · Waiting for telemetry</span>
+          </div>
+        </div>
+
+        <div class="ledger-row" id="row-advisor">
+          <div class="ledger-left">
+            <span>med_advisor</span>
+            <span class="muted" id="advisor-uid-label">(UID 1001 · Advisory Only)</span>
+          </div>
+          <div class="ledger-right" id="ledger-advisor">
+            <span>Proposed 10.0 mL/h → pump_rm ·</span>
+            <span class="dot dot-crit" aria-hidden="true"></span>
+            <span class="text-crit">EACCES (0 denied)</span>
+          </div>
+        </div>
+
+        <div class="ledger-row" id="row-blackbox">
+          <div class="ledger-left">
+            <span>blackbox_rm</span>
+            <span class="muted" id="blackbox-pid-label">(PID — · /dev/med/blackbox)</span>
+          </div>
+          <div class="ledger-right" id="ledger-blackbox">
+            <span class="dot dot-ok" aria-hidden="true"></span>
+            <span class="text-ok">0 SHA-256 Verified Entries</span>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <div class="card">
-      <h2>Infusion Interlock (/dev/med/pump) <span id="restarts-lbl">Vitals Restarts: 0</span></h2>
-      <div class="pump-status">
-        <div class="pump-mode mode-INFUSING" id="p-mode">INFUSING</div>
-        <div style="margin-top:2px;font-family:Consolas,monospace;font-size:11px;">
-          Rate: <strong id="p-rate">0.0</strong> mL/h &nbsp;|&nbsp; Total: <strong id="p-total">0.00</strong> mL &nbsp;|&nbsp;
-          EACCES Blocked: <strong id="p-auth" style="color:var(--amber)">0</strong> &nbsp;|&nbsp;
-          KVO Events: <strong id="p-kvo" style="color:var(--amber)">0</strong>
-        </div>
-        <div style="margin-top:2px;font-size:10.5px;color:var(--dim);" id="p-reason">Status: Initializing</div>
+    <!-- Action Bar + 3 ARIA Tabs -->
+    <div class="action-bar">
+      <div class="primary-actions" role="group" aria-label="Primary fault and verification controls">
+        <button id="btn-crash" type="button" class="btn btn-primary" data-action="crash_vitals">Inject SIGSEGV</button>
+        <button id="btn-ai-test" type="button" class="btn" data-action="ai_boundary_test">Test Advisory EACCES</button>
+        <button id="btn-verify-bb" type="button" class="btn">Verify Blackbox</button>
       </div>
-      <div id="ai-panel" class="ai-panel">
-        <div class="ai-head">
-          <strong style="color:var(--purple)">On-Device AI Advisor (Pure-C 8-8-3 MLP, UID 1001)</strong>
-          <span>
-            <span id="adv-class-pill" class="pill nom">NOMINAL</span>
-            <span id="adv-block-pill" class="pill crit">PUMP WRITE: BLOCKED</span>
-          </span>
-        </div>
-        <div class="ai-metrics">
-          <span>Score: <strong id="adv-score">0.00</strong></span>
-          <span>Window: <strong id="adv-win">0/8</strong></span>
-          <span>Model Suggests: <strong id="adv-rate" style="color:var(--amber)">10.0 mL/h</strong></span>
-          <span>Boundary Denials: <strong id="adv-denied" style="color:var(--green)">0</strong></span>
-        </div>
-        <div id="adv-sum" style="margin-top:2px;">Waiting for telemetry...</div>
-        <div id="adv-rec" style="margin-top:2px;color:var(--dim);"></div>
-      </div>
-    </div>
-  </div>
 
-  <div class="grid">
-    <div class="card">
-      <h2>Interactive Demo Controls &amp; Live Target Output</h2>
-      <div class="controls">
-        <button id="btn-rogue" class="ctrl danger" onclick="inject('rogue_overdose')">1. Rogue Write (UID 2000)</button>
-        <button id="btn-crash" class="ctrl danger" onclick="inject('crash_vitals')">2. SIGSEGV vitals_rm</button>
-        <button id="btn-hypoxia" class="ctrl warn" onclick="inject('hypoxia')">3. Hypoxia (SpO2 82-84%)</button>
-        <button id="btn-storm" class="ctrl warn" onclick="inject('cpu_storm')">4. CPU Load (4s)</button>
-        <button id="btn-drift" class="ctrl ai" onclick="inject('ai_drift')">5. AI Drift (22.0 mL/h Rec)</button>
-        <button id="btn-ai-test" class="ctrl ai" onclick="inject('ai_boundary_test')">6. Test AI Pump Write (UID 1001)</button>
-        <button id="btn-reset" class="ctrl ok" onclick="inject('reset')">7. Reset Nominal</button>
-      </div>
-      <div id="fault-out" class="fault-out">Ready. Running live on QNX OS 8.0.0 x86_64 inside QEMU.</div>
-    </div>
-
-    <div class="card">
-      <h2>In-Memory SHA-256 Audit Ring (Max 128, /dev/med/blackbox) <span id="bb-count">0 entries</span></h2>
-      <div class="mono-box" id="audit-log" style="height:170px;">Loading audit ring...</div>
-    </div>
-  </div>
-</div>
-
-<!-- VIEW 2: LIVE ARCHITECTURE & WHY RTOS -->
-<div id="view-arch" class="view">
-  <div class="arch-grid">
-    <div class="plane trusted">
-      <h3 style="color:var(--green)">Trusted Control &amp; Isolation Plane (UID 0 • QNX Microkernel Address Spaces)</h3>
-      <div class="node-row">
-        <div class="node">
-          <div class="ntitle">vitals_rm <span id="arch-pid-vitals" style="color:var(--amber)">PID —</span></div>
-          <div class="nmeta">Mounts <code>/dev/med/vitals</code> via <code>secpol_resmgr_attach()</code><br>100 ms <code>SIGEV_PULSE</code> loop • Restarted independently by SLM on SIGSEGV</div>
-        </div>
-        <div class="node">
-          <div class="ntitle">med_safetyd <span id="arch-pid-safety" style="color:var(--green)">PID —</span></div>
-          <div class="nmeta"><code>SCHED_FIFO</code> priority 30 • <code>procmgr_ability()</code><br>Monitors vitals, commands <code>KVO_SAFE</code> (1.0 mL/h) on crash/hypoxia; displays AI read-only</div>
-        </div>
-      </div>
-      <div class="node-row">
-        <div class="node">
-          <div class="ntitle">pump_rm <span id="arch-pid-pump" style="color:var(--green)">PID —</span></div>
-          <div class="nmeta">Mounts <code>/dev/med/pump</code> • <code>secpol</code> ACL <code>u::rw g::r o::r</code><br><code>ConnectClientInfoExt()</code> enforces <code>euid == 0</code> • Hard cap 25.0 mL/h • Live: <strong id="arch-pump-live">10.0 mL/h</strong></div>
-        </div>
-        <div class="node">
-          <div class="ntitle">blackbox_rm <span id="arch-pid-bb" style="color:var(--cyan)">PID —</span></div>
-          <div class="nmeta">Mounts <code>/dev/med/blackbox</code> • In-memory SHA-256 hash chain (&lt;=128 entries)<br>Mirrors every <code>AUTH_DENY</code>, <code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code> to QNX <code>slog2</code></div>
-        </div>
+      <div class="tablist" role="tablist" aria-label="Live inspection views">
+        <button id="tab-fault" type="button" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-fault" tabindex="0">Fault Output</button>
+        <button id="tab-blackbox" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-blackbox" tabindex="-1">Blackbox Ledger</button>
+        <button id="tab-shell" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-shell" tabindex="-1">QNX Shell Evidence</button>
       </div>
     </div>
 
-    <div class="plane untrusted">
-      <h3 style="color:var(--purple)">Unprivileged On-Device AI Plane (UID 1001 • Read-Only)</h3>
-      <div class="node" style="border-color:#5a4194;">
-        <div class="ntitle" style="color:var(--purple)">med_advisor <span id="arch-pid-adv">PID —</span></div>
-        <div class="nmeta">
-          Drops to <code>setuid(1001)</code> / <code>setgid(1001)</code> • <code>SCHED_RR</code> priority 8<br>
-          Pure-C <code>8 -&gt; 8 -&gt; 3</code> MLP (99 fixed weights, locally trained on synthetic windows)<br>
-          Live Output: <strong id="arch-ai-live" style="color:var(--amber)">NOMINAL (score 0.00, rec 10.0 mL/h)</strong>
+    <!-- Tab Panels -->
+    <div class="panel-drawer">
+      <section id="panel-fault" class="tabpanel" role="tabpanel" aria-labelledby="tab-fault">
+        <div class="sub-toolbar">
+          <div class="sub-actions" role="group" aria-label="Additional fault injection scenarios">
+            <button id="btn-rogue" type="button" class="btn btn-ghost" data-action="rogue_overdose">Rogue Write (UID 2000)</button>
+            <button id="btn-hypoxia" type="button" class="btn btn-ghost" data-action="hypoxia">Hypoxia (SpO2 82–84%)</button>
+            <button id="btn-drift" type="button" class="btn btn-ghost" data-action="ai_drift">AI Drift (22.0 mL/h)</button>
+            <button id="btn-storm" type="button" class="btn btn-ghost" data-action="cpu_storm">CPU Load (4s)</button>
+          </div>
+          <span id="advisor-detail-line" class="sub-label">MLP NOMINAL · score 0.00 · window 0/8</span>
         </div>
-      </div>
-      <div class="boundary-bar">
-        <strong>BOUNDARY CONFIG &amp; OBSERVED REJECTION (/dev/med/pump):</strong><br>
-        • Mount ACL (<code>secpol_resmgr_attach</code>): read-only for non-owners (<code>u::rw g::r o::r</code>)<br>
-        • UID 1001 direct write test: <code>pump_rm</code> rejects <code>O_RDWR</code> &amp; <code>DCMD_MED_SET_PUMP</code> (<strong>EACCES</strong>)<br>
-        • Live EACCES denials recorded by pump_rm: <strong id="arch-deny-live">0</strong>
-      </div>
-    </div>
-  </div>
+        <div id="fault-out" class="terminal-box" aria-live="polite">Ready. Connected to live QNX OS 8.0 target in QEMU.</div>
+      </section>
 
-  <div class="why-grid">
-    <div class="why-card">
-      <strong>1. Why Microkernel Process Isolation?</strong>
-      Sensor driver (<code>vitals_rm</code>), actuator (<code>pump_rm</code>), supervisor (<code>med_safetyd</code>), audit ring, and AI advisor run in separate user-space address spaces. A <code>SIGSEGV</code> in <code>vitals_rm</code> triggers safe KVO flow and SLM restart while <code>pump_rm</code> and <code>med_safetyd</code> keep running.
-    </div>
-    <div class="why-card">
-      <strong>2. Why OS-Enforced AI Privilege Separation?</strong>
-      The MLP classifies synthetic drift; the demo maps that class to a deliberately wrong 22.0 mL/h recommendation (below the 25.0 mL/h cap). <code>/dev/med/pump</code> has a read-only ACL for non-owners, and in the UID 1001 test <code>pump_rm</code> rejects both direct write attempts with <code>EACCES</code>.
-    </div>
-    <div class="why-card">
-      <strong>3. Why Priority Separation &amp; Native IPC?</strong>
-      Safety supervision runs at <code>SCHED_FIFO 30</code> over synchronous <code>MsgSend</code>/<code>devctl</code> channels, above <code>med_advisor</code> (<code>SCHED_RR 8</code>) and background load (<code>SCHED_RR 5</code>), with SHA-256 + <code>slog2</code> audit trail.
-    </div>
-  </div>
-</div>
+      <section id="panel-blackbox" class="tabpanel" role="tabpanel" aria-labelledby="tab-blackbox" hidden>
+        <div class="sub-toolbar">
+          <span id="bb-summary-line" class="sub-label">/dev/med/blackbox · In-memory SHA-256 hash chain (max 128)</span>
+          <button id="btn-refresh-bb" type="button" class="btn btn-ghost">Refresh Ledger</button>
+        </div>
+        <div id="audit-log" class="audit-list" aria-live="polite">Loading SHA-256 audit ring...</div>
+      </section>
 
-<!-- VIEW 3: LIVE QNX 8.0 SHELL EVIDENCE -->
-<div id="view-shell" class="view">
-  <div class="shell-grid">
-    <div class="card">
-      <h2>Live QNX OS 8.0 Target Shell Evidence (uname, /dev/med, secpol, getfacl, pidin, slog2)</h2>
-      <div id="sysinfo-box" class="mono-box" style="height:410px;">Loading live QNX OS 8.0 target output...</div>
+      <section id="panel-shell" class="tabpanel" role="tabpanel" aria-labelledby="tab-shell" hidden>
+        <div class="shell-split">
+          <div class="shell-pane">
+            <div class="pane-title">
+              <span>Live QNX OS 8.0 Target Shell (/api/sysinfo: uname, /dev/med, secpol, getfacl, pidin, slog2)</span>
+              <button id="btn-refresh-shell" type="button" class="btn btn-ghost">Refresh Shell</button>
+            </div>
+            <div id="sysinfo-box" class="terminal-box shell-primary">Loading live QNX OS 8.0 target shell output...</div>
+          </div>
+          <div class="shell-stack">
+            <div class="shell-pane">
+              <div class="pane-title"><span>Live Action &amp; Boundary Test Output</span></div>
+              <div id="shell-action-out" class="terminal-box shell-sub-top">Ready. Run any control or boundary test to inspect live target output.</div>
+            </div>
+            <div class="shell-pane">
+              <div class="pane-title"><span>$ cat /dev/med/blackbox | tail -n 10</span></div>
+              <div id="shell-audit-box" class="terminal-box shell-sub-bot">Loading /dev/med/blackbox...</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
-    <div class="card">
-      <h2>Live Action &amp; Boundary Test Output + Recent Audit Entries</h2>
-      <div id="shell-action-out" class="mono-box" style="height:195px;color:var(--green);margin-bottom:8px;">Ready. Trigger any control or boundary test to inspect live QNX OS 8.0 command output.</div>
-      <div id="shell-audit-box" class="mono-box" style="height:207px;">Loading /dev/med/blackbox...</div>
-    </div>
-  </div>
-</div>
+  </main>
 
-<div class="disclaimer">
-  Educational multi-process architecture demonstration on QNX OS 8.0 (QEMU x86_64). Synthetic data only; not a medical device; no clinical claims.
-</div>
+  <footer class="site-footer">
+    Educational QNX OS 8.0 simulation — not a medical device.
+  </footer>
 
 <script>
-const ecgBuf = [];
-const canvas = document.getElementById('ecg');
-const ctx = canvas.getContext('2d');
-let prevVitalsPid = 0;
-let activeTab = 'monitor';
-let stateBusy = false;
-let sysBusy = false;
-let actionBusy = false;
-window.__actionDone = true;
-window.__sysinfoSeq = 0;
+(function () {
+  'use strict';
 
-function setTab(name) {
-  activeTab = name;
-  ['monitor', 'arch', 'shell'].forEach(t => {
-    document.getElementById('view-' + t).classList.toggle('active', t === name);
-    document.getElementById('tab-' + t).classList.toggle('active', t === name);
-  });
-  if (name === 'shell') pollSysinfo();
-}
+  /* Exact 20-point P-QRS-T cycle from vitals_rm (used only to interpolate between consecutive live seq ticks) */
+  const VITALS_WAVE = [0, 6, 12, 6, 0, -10, 115, -32, 0, 4, 14, 22, 18, 8, 0, 0, 0, 0, 0, 0];
+  const ECG_BUF_LEN = 120;
+  const ecgRing = new Array(ECG_BUF_LEN).fill(0);
+  let ecgWriteCursor = 0;
+  let ecgSampleCount = 0;
+  let lastSeq = null;
+  let lastVitalsOnline = false;
+  let lastEcgPushAt = 0;
+  let pendingQueue = [];
+  let ecgFrac = 0;
 
-function drawEcg() {
-  ctx.fillStyle = '#070b10';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#142233';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < canvas.width; x += 34) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke(); }
-  for (let y = 0; y < canvas.height; y += 17) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
-  ctx.strokeStyle = '#2ee59d';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let i = 0; i < ecgBuf.length; i++) {
-    const x = (i / 100) * canvas.width;
-    const y = canvas.height * 0.60 - (ecgBuf[i] / 140) * (canvas.height * 0.44);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  let initialVitalsPid = 0;
+  let initialPumpPid = 0;
+  let prevPumpRate = 10.0;
+  let activeTab = 'fault';
+  let stateBusy = false;
+  let sysBusy = false;
+  let actionBusy = false;
+
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedMotion = prefersReducedMotion.matches;
+  if (prefersReducedMotion.addEventListener) {
+    prefersReducedMotion.addEventListener('change', (e) => {
+      reducedMotion = e.matches;
+      drawEcgFrame();
+    });
   }
-  ctx.stroke();
-}
 
-async function pollState() {
-  if (stateBusy || actionBusy) return;
-  stateBusy = true;
-  try {
-    const r = await fetch('/api/state', { cache: 'no-store' });
-    const s = await r.json();
-    document.getElementById('b-conn').textContent = 'QNX 8.0 CONNECTED';
-    document.getElementById('b-conn').className = 'badge ok';
-    document.getElementById('b-secpol').textContent = s.secpol_active ? 'SECPOL FILE: PRESENT' : 'SECPOL FILE: NOT FOUND';
-    document.getElementById('b-secpol').className = s.secpol_active ? 'badge ok' : 'badge warn';
-    document.getElementById('b-chain').textContent = s.audit_chain_valid ? 'AUDIT RING (<=128): VALID' : 'AUDIT RING: MISMATCH';
-    document.getElementById('b-chain').className = s.audit_chain_valid ? 'badge ok' : 'badge crit';
+  window.__actionDone = true;
+  window.__lastActionOk = true;
+  window.__sysinfoSeq = 0;
+  window.__lastState = null;
+  window.__blackboxCount = 0;
 
-    if (prevVitalsPid && s.vitals.vitals_pid && s.vitals.vitals_pid !== prevVitalsPid) {
-      document.getElementById('card-vitals').classList.add('changed');
+  const canvas = document.getElementById('ecg-canvas');
+  const ctx = canvas.getContext('2d');
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  const panels = {
+    fault: document.getElementById('panel-fault'),
+    blackbox: document.getElementById('panel-blackbox'),
+    shell: document.getElementById('panel-shell')
+  };
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
-    if (s.vitals.vitals_pid) prevVitalsPid = s.vitals.vitals_pid;
+  }
 
-    document.getElementById('pid-vitals').textContent = 'PID ' + s.vitals.vitals_pid;
-    document.getElementById('pid-pump').textContent = 'PID ' + s.pump.pump_pid;
-    document.getElementById('pid-safety').textContent = 'PID ' + s.safety_pid;
-    document.getElementById('pid-bb').textContent = 'PID ' + s.blackbox_pid;
-    document.getElementById('pid-adv').textContent = 'PID ' + s.advisory.advisor_pid;
-    document.getElementById('uid-adv').textContent = 'UID ' + s.advisory.advisor_uid;
+  function pushEcgValue(val) {
+    ecgRing[ecgWriteCursor] = val;
+    ecgWriteCursor = (ecgWriteCursor + 1) % ECG_BUF_LEN;
+    if (ecgSampleCount < ECG_BUF_LEN) ecgSampleCount++;
+  }
 
-    document.getElementById('arch-pid-vitals').textContent = 'PID ' + s.vitals.vitals_pid;
-    document.getElementById('arch-pid-pump').textContent = 'PID ' + s.pump.pump_pid;
-    document.getElementById('arch-pid-safety').textContent = 'PID ' + s.safety_pid;
-    document.getElementById('arch-pid-bb').textContent = 'PID ' + s.blackbox_pid;
-    document.getElementById('arch-pid-adv').textContent = 'PID ' + s.advisory.advisor_pid + ' (UID ' + s.advisory.advisor_uid + ')';
+  function ingestLiveVitalsSample(vitals, online) {
+    lastVitalsOnline = online;
+    if (!online) {
+      pendingQueue = [0, 0, 0, 0];
+      return;
+    }
+    const seq = Number(vitals.seq || 0);
+    const liveVal = Number(vitals.ecg_mv_x100 || 0);
+    if (lastSeq === null) {
+      /* Prime visible trace from current live seq phase so first paint is never an empty stub */
+      const phase = seq % 20;
+      for (let k = ECG_BUF_LEN - 1; k >= 0; k--) {
+        const idx = (((phase - k) % 20) + 20) % 20;
+        pushEcgValue(k === 0 ? liveVal : VITALS_WAVE[idx]);
+      }
+      lastSeq = seq;
+      lastEcgPushAt = performance.now();
+      return;
+    }
+    const delta = seq - lastSeq;
+    if (delta > 0 && delta <= 24) {
+      for (let s = 1; s < delta; s++) {
+        pendingQueue.push(VITALS_WAVE[(lastSeq + s) % 20]);
+      }
+      pendingQueue.push(liveVal);
+      if (pendingQueue.length > 32) {
+        pendingQueue = pendingQueue.slice(-32);
+      }
+      lastSeq = seq;
+      lastEcgPushAt = performance.now();
+    } else if (delta > 24 || delta < 0) {
+      pendingQueue.push(liveVal);
+      lastSeq = seq;
+      lastEcgPushAt = performance.now();
+    }
+  }
 
-    const vPill = document.getElementById('vitals-mode-pill');
-    const vOnline = (s.vitals_online !== 0);
-    if (!vOnline) {
-      vPill.textContent = 'OFFLINE (LAST SAMPLE)';
-      vPill.className = 'pill crit';
-    } else if (s.vitals.hypoxia_injected) {
-      vPill.textContent = 'HYPOXIA INJECTED';
-      vPill.className = 'pill crit';
-    } else if (s.vitals.drift_injected) {
-      vPill.textContent = 'SYNTHETIC DRIFT';
-      vPill.className = 'pill warn';
+  function drawEcgFrame() {
+    resizeCanvas();
+    const w = canvas.width;
+    const h = canvas.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    ctx.fillStyle = '#090a0c';
+    ctx.fillRect(0, 0, w, h);
+
+    /* Subtle obsidian oscilloscope grid */
+    const stepX = 28 * dpr;
+    const stepY = 24 * dpr;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = stepX; x < w; x += stepX) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+    }
+    for (let y = stepY; y < h; y += stepY) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+    }
+    ctx.stroke();
+
+    const baseLineY = h * 0.68;
+    const ampScale = (h * 0.56) / 120;
+
+    /* Extract ordered samples oldest -> newest */
+    const pts = [];
+    for (let i = 0; i < ECG_BUF_LEN; i++) {
+      const v = ecgRing[(ecgWriteCursor + i) % ECG_BUF_LEN];
+      const x = ((i - ecgFrac) / (ECG_BUF_LEN - 2)) * (w - 8 * dpr) + 4 * dpr;
+      const y = baseLineY - v * ampScale;
+      pts.push({ x, y });
+    }
+
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    if (lastVitalsOnline) {
+      grad.addColorStop(0, 'rgba(184, 192, 204, 0.14)');
+      grad.addColorStop(0.18, 'rgba(208, 214, 224, 0.72)');
+      grad.addColorStop(1, 'rgba(247, 248, 248, 0.94)');
     } else {
-      vPill.textContent = 'NOMINAL';
-      vPill.className = 'pill nom';
+      grad.addColorStop(0, 'rgba(239, 68, 68, 0.15)');
+      grad.addColorStop(1, 'rgba(239, 68, 68, 0.72)');
     }
 
-    document.getElementById('seq-lbl').textContent = vOnline
-      ? ('seq #' + s.vitals.seq)
-      : ('seq #' + s.vitals.seq + ' (offline — last good sample)');
-    const hrEl = document.getElementById('m-hr');
-    const spo2El = document.getElementById('m-spo2');
-    const bpEl = document.getElementById('m-bp');
-    hrEl.textContent = s.vitals.heart_rate_bpm + ' bpm';
-    spo2El.textContent = s.vitals.spo2_pct + '%';
-    spo2El.style.color = !vOnline ? 'var(--dim)' : (s.vitals.spo2_pct < 90 ? 'var(--red)' : 'var(--cyan)');
-    bpEl.textContent = s.vitals.systolic_mmhg + '/' + s.vitals.diastolic_mmhg;
-    const op = vOnline ? '1' : '0.45';
-    hrEl.style.opacity = op;
-    spo2El.style.opacity = op;
-    bpEl.style.opacity = op;
-
-    ecgBuf.push(s.vitals.ecg_mv_x100);
-    if (ecgBuf.length > 100) ecgBuf.shift();
-    drawEcg();
-
-    const modes = ['INFUSING', 'KVO_SAFE', 'ESTOP'];
-    const mName = modes[s.pump.mode] || 'UNKNOWN';
-    const mEl = document.getElementById('p-mode');
-    mEl.textContent = mName;
-    mEl.className = 'pump-mode mode-' + mName;
-    document.getElementById('p-rate').textContent = s.pump.actual_ml_hr.toFixed(1);
-    document.getElementById('p-total').textContent = s.pump.total_infused_ml.toFixed(3);
-    document.getElementById('p-reason').textContent = 'Status: ' + s.pump.last_reason;
-    document.getElementById('p-auth').textContent = s.pump.auth_reject_count;
-    document.getElementById('p-kvo').textContent = s.pump.kvo_transition_count;
-    document.getElementById('restarts-lbl').textContent = 'Vitals Restarts: ' + s.vitals_restarts_seen;
-
-    document.getElementById('arch-pump-live').textContent = mName + ' ' + s.pump.actual_ml_hr.toFixed(1) + ' mL/h';
-    document.getElementById('arch-deny-live').textContent = s.pump.auth_reject_count;
-
-    const lbl = s.advisory.model_label || 'NOMINAL';
-    const cPill = document.getElementById('adv-class-pill');
-    cPill.textContent = lbl;
-    cPill.className = 'pill ' + (lbl === 'NOMINAL' ? 'nom' : (lbl === 'ESCALATION_DRIFT' ? 'warn' : 'crit'));
-    document.getElementById('ai-panel').classList.toggle('alert', lbl === 'ESCALATION_DRIFT');
-
-    const bPill = document.getElementById('adv-block-pill');
-    bPill.textContent = s.advisory.direct_pump_write_blocked ? 'PUMP WRITE: BLOCKED (EACCES)' : 'PUMP WRITE: CHECKING';
-    bPill.className = 'pill ' + (s.advisory.direct_pump_write_blocked ? 'crit' : 'warn');
-
-    document.getElementById('adv-score').textContent = (s.advisory.anomaly_score || 0).toFixed(2);
-    document.getElementById('adv-win').textContent = (s.advisory.window_filled || 0) + '/8';
-    document.getElementById('adv-rate').textContent = (s.advisory.recommended_ml_hr || 0).toFixed(1) + ' mL/h';
-    document.getElementById('adv-denied').textContent = s.advisory.actuate_denied || 0;
-    document.getElementById('adv-sum').textContent = s.advisory.summary;
-    document.getElementById('adv-rec').textContent = s.advisory.recommendation;
-
-    document.getElementById('arch-ai-live').textContent =
-      lbl + ' (score ' + (s.advisory.anomaly_score || 0).toFixed(2) + ', rec ' + (s.advisory.recommended_ml_hr || 0).toFixed(1) + ' mL/h)';
-
-    const br = await fetch('/api/blackbox', { cache: 'no-store' });
-    const btxt = await br.text();
-    const lines = btxt.trim().split('\n').filter(Boolean);
-    document.getElementById('bb-count').textContent = lines.length + ' entries';
-    const htmlRows = lines.slice(-11).reverse().map(l =>
-      '<div class="audit-row">' + l.replace(/</g, '&lt;') + '</div>'
-    ).join('');
-    document.getElementById('audit-log').innerHTML = htmlRows;
-    document.getElementById('shell-audit-box').textContent = '$ cat /dev/med/blackbox | tail -n 10\n' + lines.slice(-10).join('\n');
-  } catch (e) {
-    document.getElementById('b-conn').textContent = 'RECONNECTING...';
-    document.getElementById('b-conn').className = 'badge warn';
-  } finally {
-    stateBusy = false;
-  }
-}
-
-async function pollSysinfo() {
-  if (sysBusy || actionBusy) return;
-  sysBusy = true;
-  try {
-    const r = await fetch('/api/sysinfo', { cache: 'no-store' });
-    document.getElementById('sysinfo-box').textContent = await r.text();
-    window.__sysinfoSeq++;
-  } catch (e) {
-  } finally {
-    sysBusy = false;
-  }
-}
-
-async function inject(action) {
-  window.__actionDone = false;
-  window.__lastActionOk = false;
-  actionBusy = true;
-  const out = document.getElementById('fault-out');
-  const sOut = document.getElementById('shell-action-out');
-  out.style.color = 'var(--amber)';
-  sOut.style.color = 'var(--amber)';
-  out.textContent = 'Running ' + action + ' on QNX OS 8.0 target...';
-  sOut.textContent = out.textContent;
-  try {
-    let txt = '';
-    let ok = false;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const r = await fetch('/api/fault?action=' + encodeURIComponent(action), { method: 'POST' });
-        txt = await r.text();
-        ok = r.ok;
-        break;
-      } catch (err) {
-        if (attempt === 2) throw err;
-        await new Promise(res => setTimeout(res, 400));
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.65 * dpr;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (i === 0) {
+        ctx.moveTo(p.x, p.y);
+      } else {
+        const prev = pts[i - 1];
+        const mx = (prev.x + p.x) * 0.5;
+        const my = (prev.y + p.y) * 0.5;
+        ctx.quadraticCurveTo(prev.x, prev.y, mx, my);
       }
     }
-    window.__lastActionOk = ok;
-    out.style.color = ok ? 'var(--green)' : 'var(--red)';
-    sOut.style.color = ok ? 'var(--green)' : 'var(--red)';
-    out.textContent = txt;
-    sOut.textContent = txt;
-  } catch (e) {
-    window.__lastActionOk = false;
-    out.style.color = 'var(--red)';
-    sOut.style.color = 'var(--red)';
-    out.textContent = 'Error: ' + e;
-    sOut.textContent = out.textContent;
-  } finally {
-    actionBusy = false;
-    window.__actionDone = true;
+    const lastPt = pts[pts.length - 1];
+    if (lastPt) ctx.lineTo(lastPt.x, lastPt.y);
+    ctx.stroke();
   }
-  await pollState();
-  if (activeTab === 'shell') await pollSysinfo();
-}
 
-async function stateLoop() {
-  await pollState();
-  setTimeout(stateLoop, 550);
-}
-async function sysLoop() {
-  if (activeTab === 'shell') await pollSysinfo();
+  let lastRafTs = 0;
+  function animateEcg(ts) {
+    if (!reducedMotion) {
+      if (!lastRafTs) lastRafTs = ts;
+      const dt = Math.min((ts - lastRafTs) / 1000, 0.05);
+      lastRafTs = ts;
+      const rate = pendingQueue.length > 8 ? 14 : (pendingQueue.length > 0 ? 10 : 8.5);
+      if (pendingQueue.length > 0) {
+        ecgFrac += dt * rate;
+        while (ecgFrac >= 1 && pendingQueue.length > 0) {
+          pushEcgValue(pendingQueue.shift());
+          ecgFrac -= 1;
+        }
+      } else if (lastVitalsOnline && lastSeq !== null && (ts - lastEcgPushAt) < 1600) {
+        /* Smooth sub-sample advance between live /api/state ticks (stalls immediately if seq stops) */
+        ecgFrac = Math.min(0.95, ecgFrac + dt * rate);
+      } else if (!lastVitalsOnline && ts - lastEcgPushAt > 90) {
+        pushEcgValue(0);
+        ecgFrac = 0;
+        lastEcgPushAt = ts;
+      }
+      drawEcgFrame();
+    }
+    window.requestAnimationFrame(animateEcg);
+  }
+
+  function setTab(name, moveFocus) {
+    if (!panels[name]) return;
+    activeTab = name;
+    tabs.forEach((btn) => {
+      const key = btn.id.replace('tab-', '');
+      const selected = key === name;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      btn.tabIndex = selected ? 0 : -1;
+      if (selected && moveFocus) btn.focus();
+    });
+    Object.keys(panels).forEach((k) => {
+      panels[k].hidden = (k !== name);
+    });
+    if (name === 'shell') pollSysinfo();
+    if (name === 'blackbox') pollBlackbox();
+  }
+
+  window.setTab = setTab;
+
+  tabs.forEach((btn, idx) => {
+    btn.addEventListener('click', () => setTab(btn.id.replace('tab-', ''), false));
+    btn.addEventListener('keydown', (e) => {
+      let next = null;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next !== null) {
+        e.preventDefault();
+        setTab(tabs[next].id.replace('tab-', ''), true);
+      }
+    });
+  });
+
+  function renderState(s) {
+    window.__lastState = s;
+
+    const connDot = document.getElementById('conn-dot');
+    const connLabel = document.getElementById('conn-label');
+    connDot.className = 'dot dot-ok';
+    connLabel.textContent = 'Runs on QNX OS 8.0 · Simulation';
+
+    const bbCount = Number(s.audit_entries_count || window.__blackboxCount || 0);
+    const secpolTxt = s.secpol_active ? 'secpol ACL Active' : 'secpol File Missing';
+    const chainTxt = s.audit_chain_valid ? ('Chain Valid (' + bbCount + ')') : ('Chain Mismatch (' + bbCount + ')');
+    document.getElementById('secpol-chain-pill').textContent = secpolTxt + ' · ' + chainTxt;
+
+    const vPid = Number(s.vitals.vitals_pid || 0);
+    const pPid = Number(s.pump.pump_pid || 0);
+    if (!initialVitalsPid && vPid > 0) initialVitalsPid = vPid;
+    if (!initialPumpPid && pPid > 0) initialPumpPid = pPid;
+
+    const vOnline = (s.vitals_online !== 0);
+    const modes = ['INFUSING', 'KVO_SAFE', 'ESTOP'];
+    const modeName = modes[s.pump.mode] || 'UNKNOWN';
+    const rate = Number(s.pump.actual_ml_hr || 0);
+    const total = Number(s.pump.total_infused_ml || 0);
+    const authDeny = Number(s.pump.auth_reject_count || 0);
+    const kvoCount = Number(s.pump.kvo_transition_count || 0);
+    const restarts = Number(s.vitals_restarts_seen || 0);
+
+    const badge = document.getElementById('pump-mode-badge');
+    if (modeName === 'KVO_SAFE') {
+      badge.textContent = 'KVO_SAFE · Fallback Active';
+    } else if (modeName === 'ESTOP') {
+      badge.textContent = 'ESTOP · Interlock Halted';
+    } else {
+      badge.textContent = 'INFUSING · Nominal';
+    }
+
+    document.getElementById('pump-rate-hero').textContent = rate.toFixed(1) + ' mL/h';
+
+    const pumpDot = document.getElementById('pump-dot');
+    pumpDot.className = 'dot ' + (s.pump_online ? 'dot-ok' : 'dot-crit');
+
+    const pumpMetaEl = document.getElementById('pump-meta-text');
+    const unchangedTag = (!initialPumpPid || pPid === initialPumpPid) ? 'UNCHANGED' : ('PID ' + pPid);
+    if (modeName === 'KVO_SAFE') {
+      pumpMetaEl.textContent = 'pump_rm · PID ' + pPid + ' ' + unchangedTag + ' (commanded ' + prevPumpRate.toFixed(1) + ' → ' + rate.toFixed(1) + ' mL/h)';
+    } else {
+      prevPumpRate = rate;
+      pumpMetaEl.textContent = 'pump_rm · PID ' + pPid + ' ' + unchangedTag + ' (commanded ' + Number(s.pump.commanded_ml_hr || rate).toFixed(1) + ' mL/h)';
+    }
+
+    document.getElementById('pump-submeta-text').textContent =
+      'med_safetyd PID ' + s.safety_pid + ' (FIFO 30) · Total ' + total.toFixed(3) + ' mL · KVO transitions: ' + kvoCount + ' · ' + s.pump.last_reason;
+
+    const hrEl = document.getElementById('v-hr');
+    const spo2El = document.getElementById('v-spo2');
+    const bpEl = document.getElementById('v-bp');
+    hrEl.textContent = s.vitals.heart_rate_bpm + ' bpm';
+    spo2El.textContent = s.vitals.spo2_pct + '%';
+    bpEl.textContent = s.vitals.systolic_mmhg + '/' + s.vitals.diastolic_mmhg;
+
+    hrEl.className = 'vital-val' + (!vOnline ? ' dim' : '');
+    spo2El.className = 'vital-val' + (!vOnline ? ' dim' : (s.vitals.spo2_pct < 90 ? ' crit' : ''));
+    bpEl.className = 'vital-val' + (!vOnline ? ' dim' : '');
+
+    ingestLiveVitalsSample(s.vitals, vOnline);
+    if (reducedMotion) drawEcgFrame();
+
+    /* Row 1: vitals_rm */
+    const vRow = document.getElementById('ledger-vitals');
+    const pidChanged = initialVitalsPid > 0 && vPid > 0 && vPid !== initialVitalsPid;
+    if (!vOnline) {
+      vRow.innerHTML =
+        '<span class="dot dot-crit" aria-hidden="true"></span>' +
+        '<span class="text-crit">SIGSEGV · offline (awaiting slm restart)</span>';
+    } else if (pidChanged || restarts > 0) {
+      let suffix = '';
+      if (s.vitals.hypoxia_injected) suffix = ' · Hypoxia (SpO2 ' + s.vitals.spo2_pct + '%)';
+      else if (s.vitals.drift_injected) suffix = ' · Synthetic drift active';
+      const pidTrace = pidChanged ? ('PID ' + initialVitalsPid + ' → ' + vPid) : ('PID ' + vPid + ', restarts: ' + restarts);
+      vRow.innerHTML =
+        '<span class="dot dot-crit" aria-hidden="true"></span>' +
+        '<span class="text-crit">SIGSEGV → slm restarted</span>' +
+        '<span class="text-muted">(' + escapeHtml(pidTrace) + escapeHtml(suffix) + ')</span>';
+    } else if (s.vitals.hypoxia_injected) {
+      vRow.innerHTML =
+        '<span class="dot dot-crit" aria-hidden="true"></span>' +
+        '<span class="text-crit">Hypoxia active (SpO2 ' + s.vitals.spo2_pct + '%)</span>' +
+        '<span class="text-muted">· PID ' + vPid + ' · seq #' + s.vitals.seq + '</span>';
+    } else if (s.vitals.drift_injected) {
+      vRow.innerHTML =
+        '<span class="dot dot-warn" aria-hidden="true"></span>' +
+        '<span>Synthetic drift active</span>' +
+        '<span class="text-muted">· PID ' + vPid + ' · seq #' + s.vitals.seq + '</span>';
+    } else {
+      vRow.innerHTML =
+        '<span class="dot dot-ok" aria-hidden="true"></span>' +
+        '<span class="text-ok">Nominal · PID ' + vPid + '</span>' +
+        '<span class="text-muted">(seq #' + s.vitals.seq + ')</span>';
+    }
+
+    /* Row 2: med_advisor */
+    const advUid = Number(s.advisory.advisor_uid || 1001);
+    const advPid = Number(s.advisory.advisor_pid || 0);
+    const advRec = Number(s.advisory.recommended_ml_hr || 10.0);
+    const advLbl = s.advisory.model_label || 'NOMINAL';
+    const advScore = Number(s.advisory.anomaly_score || 0);
+    const advWin = Number(s.advisory.window_filled || 0);
+    document.getElementById('advisor-uid-label').textContent = '(UID ' + advUid + ' · PID ' + advPid + ' · Advisory Only)';
+    document.getElementById('ledger-advisor').innerHTML =
+      '<span>Proposed ' + advRec.toFixed(1) + ' mL/h → pump_rm ·</span>' +
+      '<span class="dot dot-crit" aria-hidden="true"></span>' +
+      '<span class="text-crit">EACCES</span>' +
+      '<span class="text-muted">(' + authDeny + ' denied · ' + escapeHtml(advLbl) + ')</span>';
+
+    document.getElementById('advisor-detail-line').textContent =
+      'MLP ' + advLbl + ' · score ' + advScore.toFixed(2) + ' · window ' + advWin + '/8 · rec ' + advRec.toFixed(1) + ' mL/h';
+
+    /* Row 3: blackbox_rm */
+    document.getElementById('blackbox-pid-label').textContent = '(PID ' + s.blackbox_pid + ' · /dev/med/blackbox)';
+    document.getElementById('ledger-blackbox').innerHTML =
+      '<span class="dot ' + (s.audit_chain_valid ? 'dot-ok' : 'dot-crit') + '" aria-hidden="true"></span>' +
+      '<span class="' + (s.audit_chain_valid ? 'text-ok' : 'text-crit') + '">' + bbCount + ' SHA-256 Verified Entries</span>' +
+      '<span class="text-muted">(' + (s.audit_chain_valid ? 'hash chain valid' : 'mismatch') + ')</span>';
+  }
+
+  async function pollBlackbox() {
+    try {
+      const br = await fetch('/api/blackbox', { cache: 'no-store' });
+      if (!br.ok) return;
+      const btxt = await br.text();
+      const lines = btxt.trim().split('\n').filter(Boolean);
+      window.__blackboxCount = lines.length;
+
+      document.getElementById('bb-summary-line').textContent =
+        '/dev/med/blackbox · ' + lines.length + ' SHA-256 verified entries (in-memory ring, max 128)';
+
+      const htmlRows = lines.slice().reverse().map((l) =>
+        '<div class="audit-row">' + escapeHtml(l) + '</div>'
+      ).join('');
+      document.getElementById('audit-log').innerHTML = htmlRows || '<div class="audit-row">No audit entries yet.</div>';
+      document.getElementById('shell-audit-box').textContent = lines.slice(-10).join('\n');
+    } catch (e) {
+      /* keep last good ledger */
+    }
+  }
+
+  async function pollState() {
+    if (stateBusy || actionBusy) return;
+    stateBusy = true;
+    try {
+      const r = await fetch('/api/state', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const s = await r.json();
+      renderState(s);
+      await pollBlackbox();
+      if (window.__lastState && window.__blackboxCount > 0) {
+        const secpolTxt = window.__lastState.secpol_active ? 'secpol ACL Active' : 'secpol File Missing';
+        const chainTxt = window.__lastState.audit_chain_valid
+          ? ('Chain Valid (' + window.__blackboxCount + ')')
+          : ('Chain Mismatch (' + window.__blackboxCount + ')');
+        document.getElementById('secpol-chain-pill').textContent = secpolTxt + ' · ' + chainTxt;
+      }
+    } catch (e) {
+      document.getElementById('conn-dot').className = 'dot dot-warn';
+      document.getElementById('conn-label').textContent = 'Reconnecting to QNX OS 8.0...';
+    } finally {
+      stateBusy = false;
+    }
+  }
+
+  async function pollSysinfo() {
+    if (sysBusy || actionBusy) return;
+    sysBusy = true;
+    try {
+      const r = await fetch('/api/sysinfo', { cache: 'no-store' });
+      if (!r.ok) return;
+      document.getElementById('sysinfo-box').textContent = await r.text();
+      window.__sysinfoSeq++;
+    } catch (e) {
+      /* retain previous shell output */
+    } finally {
+      sysBusy = false;
+    }
+  }
+
+  function setButtonsDisabled(disabled) {
+    document.querySelectorAll('[data-action]').forEach((b) => { b.disabled = disabled; });
+  }
+
+  async function inject(action) {
+    if (actionBusy) return;
+    window.__actionDone = false;
+    window.__lastActionOk = false;
+    actionBusy = true;
+    setButtonsDisabled(true);
+
+    const out = document.getElementById('fault-out');
+    const sOut = document.getElementById('shell-action-out');
+    out.className = 'terminal-box status-warn';
+    sOut.className = 'terminal-box shell-sub-top status-warn';
+    out.textContent = 'Executing ' + action + ' on live QNX OS 8.0 target...';
+    sOut.textContent = out.textContent;
+
+    try {
+      let txt = '';
+      let ok = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await fetch('/api/fault?action=' + encodeURIComponent(action), { method: 'POST' });
+          txt = await r.text();
+          ok = r.ok;
+          break;
+        } catch (err) {
+          if (attempt === 2) throw err;
+          await new Promise((res) => setTimeout(res, 350));
+        }
+      }
+      window.__lastActionOk = ok;
+      out.className = 'terminal-box ' + (ok ? 'status-ok' : 'status-err');
+      sOut.className = 'terminal-box shell-sub-top ' + (ok ? 'status-ok' : 'status-err');
+      out.textContent = txt;
+      sOut.textContent = txt;
+    } catch (e) {
+      window.__lastActionOk = false;
+      out.className = 'terminal-box status-err';
+      sOut.className = 'terminal-box shell-sub-top status-err';
+      out.textContent = 'Error: ' + e;
+      sOut.textContent = out.textContent;
+    } finally {
+      actionBusy = false;
+      setButtonsDisabled(false);
+      window.__actionDone = true;
+    }
+
+    await pollState();
+    if (activeTab === 'shell') await pollSysinfo();
+  }
+
+  window.inject = inject;
+
+  document.querySelectorAll('[data-action]').forEach((btn) => {
+    btn.addEventListener('click', () => inject(btn.getAttribute('data-action')));
+  });
+
+  document.getElementById('btn-verify-bb').addEventListener('click', () => {
+    setTab('blackbox', false);
+    pollBlackbox();
+  });
+
+  document.getElementById('btn-refresh-bb').addEventListener('click', () => pollBlackbox());
+  document.getElementById('btn-refresh-shell').addEventListener('click', () => pollSysinfo());
+
+  window.addEventListener('resize', drawEcgFrame);
+
+  async function stateLoop() {
+    await pollState();
+    setTimeout(stateLoop, 380);
+  }
+
+  async function sysLoop() {
+    if (activeTab === 'shell') await pollSysinfo();
+    setTimeout(sysLoop, 7000);
+  }
+
+  drawEcgFrame();
+  window.requestAnimationFrame(animateEcg);
+  pollSysinfo();
+  stateLoop();
   setTimeout(sysLoop, 7000);
-}
-pollSysinfo();
-stateLoop();
-setTimeout(sysLoop, 7000);
+})();
 </script>
 </body>
 </html>
