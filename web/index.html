@@ -1086,7 +1086,7 @@
     document.getElementById('pump-dot').className = 'dot dot-crit';
     document.getElementById('pump-meta-text').textContent =
       'pump_rm · Telemetry disconnected' + (reasonText ? ' (' + reasonText + ')' : '');
-    const pumpSub = document.getElementById('pump-sub-meta');
+    const pumpSub = document.getElementById('pump-submeta-text');
     if (pumpSub) {
       pumpSub.textContent = hasPrior
         ? 'Last sample stale — polling disconnected from QNX OS 8.0 target'
