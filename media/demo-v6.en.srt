@@ -1,0 +1,130 @@
+1
+00:00:00,350 --> 00:00:03,447
+Crash the sensor.
+The pump switches to fallback.
+
+2
+00:00:03,517 --> 00:00:07,455
+MedVault runs on QNX OS 8.0
+in Windows QEMU.
+
+3
+00:00:07,455 --> 00:00:11,482
+Educational simulation,
+not a medical device.
+
+4
+00:00:11,917 --> 00:00:15,622
+Five isolated QNX
+processes infuse synthetic
+
+5
+00:00:15,622 --> 00:00:18,653
+vitals at 10.0 milliliters per hour.
+
+6
+00:00:19,133 --> 00:00:24,673
+Inspired by Simplex and runtime assurance,
+MedVault separates root control from AI.
+
+7
+00:00:24,873 --> 00:00:33,152
+med_safetyd PID 1789980
+runs at SCHED_FIFO 30;
+
+8
+00:00:33,152 --> 00:00:40,711
+med_advisor PID 1789979 drops to UID 1001.
+
+9
+00:00:40,911 --> 00:00:45,845
+secpol sets the read-only mount
+ACL, and pump_rm enforces EACCES.
+
+10
+00:00:46,367 --> 00:00:50,045
+In the live QNX shell,
+secpol.bin configures
+
+11
+00:00:50,045 --> 00:00:53,305
+/dev/med/pump read-only for non-owners.
+
+12
+00:00:53,505 --> 00:00:59,964
+pidin shows 30f above
+8r, while blackbox_rm
+
+13
+00:00:59,964 --> 00:01:06,272
+PID 1789976 mirrors SHA-256 logs to slog2.
+
+14
+00:01:06,750 --> 00:01:12,596
+Next, rogue_overdose attempts 150
+milliliters per hour as UID 2000.
+
+15
+00:01:12,796 --> 00:01:18,090
+pump_rm returns EACCES on open and
+devctl while flow holds at 10.0.
+
+16
+00:01:18,633 --> 00:01:28,437
+Now we send SIGSEGV to vitals_rm.
+pump_rm keeps PID 1789977 unchanged.
+
+17
+00:01:28,883 --> 00:01:35,188
+With vitals offline, flow drops
+from 10.0 to 1.0 in KVO_SAFE mode.
+
+18
+00:01:35,388 --> 00:01:49,323
+QNX SLM restarts vitals_rm from PID
+1789978 to 2510866, resuming 10.0.
+
+19
+00:01:49,817 --> 00:01:53,933
+Synthetic hypoxia drops
+SpO2 to 83 percent.
+
+20
+00:01:53,933 --> 00:01:58,527
+med_safetyd locks KVO_SAFE
+and logs HYPOXIA_KVO.
+
+21
+00:01:59,066 --> 00:02:06,388
+Now the AI boundary proof. med_advisor
+runs a pure-C 8-8-3 MLP on synthetic data.
+
+22
+00:02:06,588 --> 00:02:10,787
+Even below the 25.0 cap,
+it has no write authority.
+
+23
+00:02:11,217 --> 00:02:16,162
+Under drift, it proposes 22.0
+while flow stays at 10.0.
+
+24
+00:02:16,362 --> 00:02:23,513
+test_ai_boundary triggers EACCES twice
+as UID 1001, raising denials from 3 to 5.
+
+25
+00:02:24,050 --> 00:02:30,953
+Operator reset restores 10.0,
+leaving 12 verified SHA-256 entries.
+
+26
+00:02:31,500 --> 00:02:35,375
+MedVault is MIT open source
+with a Windows QEMU codelab.
+
+27
+00:02:35,575 --> 00:02:41,738
+Runs on QNX OS 8.0. Educational
+simulation, not a medical device.
