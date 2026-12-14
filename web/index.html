@@ -850,7 +850,10 @@
   let sysBusy = false;
   let actionBusy = false;
   let hasActionOutput = false;
-  let crashFaultTriggered = false;
+  let lastKnownVitalsPid = 0;
+  let pendingSigsegvPid = 0;
+  let confirmedSigsegvOldPid = 0;
+  let confirmedSigsegvNewPid = 0;
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = prefersReducedMotion.matches;
@@ -1083,6 +1086,41 @@
     document.getElementById('pump-dot').className = 'dot dot-crit';
     document.getElementById('pump-meta-text').textContent =
       'pump_rm · Telemetry disconnected' + (reasonText ? ' (' + reasonText + ')' : '');
+    const pumpSub = document.getElementById('pump-sub-meta');
+    if (pumpSub) {
+      pumpSub.textContent = hasPrior
+        ? 'Last sample stale — polling disconnected from QNX OS 8.0 target'
+        : 'Waiting for live QNX OS 8.0 telemetry';
+    }
+
+    const advUidEl = document.getElementById('advisor-uid-label');
+    if (advUidEl) {
+      const priorAdv = hasPrior && window.__lastState.advisory ? window.__lastState.advisory : null;
+      const priorHasUid = Boolean(
+        priorAdv &&
+        priorAdv.advisor_uid !== undefined &&
+        priorAdv.advisor_uid !== null &&
+        priorAdv.advisor_uid !== '' &&
+        Number.isFinite(Number(priorAdv.advisor_uid))
+      );
+      advUidEl.textContent = priorHasUid
+        ? '(UID ' + Number(priorAdv.advisor_uid) + ' · last sample · disconnected)'
+        : '(Disconnected · no advisory)';
+    }
+    const advDetailEl = document.getElementById('advisor-detail-line');
+    if (advDetailEl) {
+      advDetailEl.textContent = hasPrior
+        ? 'Disconnected — last advisory sample stale'
+        : 'Disconnected — waiting for advisory telemetry';
+    }
+    const faultOutEl = document.getElementById('fault-out');
+    if (faultOutEl && (!hasActionOutput || /^Ready\./i.test(faultOutEl.textContent || ''))) {
+      faultOutEl.textContent =
+        'Disconnected from QNX OS 8.0 target' +
+        (reasonText ? ' (' + reasonText + ')' : '') +
+        ' — ' +
+        (hasPrior ? 'showing last received sample until polling reconnects.' : 'waiting for live telemetry.');
+    }
 
     document.getElementById('v-hr').className = 'vital-val dim';
     document.getElementById('v-spo2').className = 'vital-val dim';
@@ -1214,7 +1252,17 @@
 
     /* Row 1: vitals_rm */
     const vRow = document.getElementById('ledger-vitals');
+    if (vPid > 0) lastKnownVitalsPid = vPid;
     const pidChanged = initialVitalsPid > 0 && vPid > 0 && vPid !== initialVitalsPid;
+    if (vOnline && pidChanged && pendingSigsegvPid > 0 && pendingSigsegvPid === initialVitalsPid && vPid !== pendingSigsegvPid) {
+      confirmedSigsegvOldPid = initialVitalsPid;
+      confirmedSigsegvNewPid = vPid;
+      pendingSigsegvPid = 0;
+    } else if (vOnline && pidChanged && confirmedSigsegvNewPid > 0 && vPid !== confirmedSigsegvNewPid) {
+      /* Subsequent unrelated PID change invalidates prior SIGSEGV attribution */
+      confirmedSigsegvOldPid = 0;
+      confirmedSigsegvNewPid = 0;
+    }
     if (!vOnline) {
       vRow.innerHTML =
         '<span class="dot dot-crit" aria-hidden="true"></span>' +
@@ -1225,7 +1273,12 @@
       if (vitals.hypoxia_injected) suffix = ' · Hypoxia (SpO2 ' + vitals.spo2_pct + '%)';
       else if (vitals.drift_injected) suffix = ' · Synthetic drift active';
       const pidTrace = pidChanged ? ('PID ' + initialVitalsPid + ' → ' + vPid) : ('PID ' + vPid + ', restarts: ' + restarts);
-      const restartHeading = crashFaultTriggered ? 'SIGSEGV → slm restarted' : 'slm restarted';
+      const isConfirmedSigsegv = Boolean(
+        pidChanged &&
+        confirmedSigsegvOldPid === initialVitalsPid &&
+        confirmedSigsegvNewPid === vPid
+      );
+      const restartHeading = isConfirmedSigsegv ? 'SIGSEGV → slm restarted' : 'slm restarted';
       vRow.innerHTML =
         '<span class="dot dot-crit" aria-hidden="true"></span>' +
         '<span class="text-crit">' + escapeHtml(restartHeading) + '</span>' +
@@ -1265,7 +1318,7 @@
     const advBlocked = Boolean(adv && (adv.direct_pump_write_blocked === 1 || adv.direct_pump_write_blocked === true));
     const advActDenied = adv && Number.isFinite(Number(adv.actuate_denied)) ? Number(adv.actuate_denied) : 0;
     const advLastErrno = adv && Number.isFinite(Number(adv.last_actuate_errno)) ? Number(adv.last_actuate_errno) : 0;
-    const hasEaccesProof = advBlocked || advLastErrno === 13 || advActDenied > 0;
+    const latestActuateEacces = advLastErrno === 13;
 
     if (!hasAdvUid) {
       document.getElementById('advisor-uid-label').textContent = '(Waiting for advisory)';
@@ -1283,15 +1336,23 @@
     } else {
       const recStr = advRec !== null ? (advRec.toFixed(1) + ' mL/h') : '--.- mL/h';
       const detailCounts = 'AI denied: ' + advActDenied + ' · pump rejects: ' + authDeny + ' · ' + escapeHtml(advLbl);
-      if (hasEaccesProof) {
+      if (latestActuateEacces) {
+        const checkScope = advBlocked ? 'startup+actuate · ' : 'latest actuate · ';
         document.getElementById('ledger-advisor').innerHTML =
           '<span>Proposed ' + recStr + ' → pump_rm ·</span>' +
           '<span class="dot dot-crit" aria-hidden="true"></span>' +
           '<span class="text-crit">EACCES</span>' +
+          '<span class="text-muted">(' + checkScope + detailCounts + ')</span>';
+      } else if (advBlocked) {
+        document.getElementById('ledger-advisor').innerHTML =
+          '<span>Proposed ' + recStr + ' → pump_rm ·</span>' +
+          '<span class="dot dot-crit" aria-hidden="true"></span>' +
+          '<span class="text-crit">Startup open EACCES</span>' +
           '<span class="text-muted">(' + detailCounts + ')</span>';
       } else {
+        /* Cumulative actuate_denied alone NEVER asserts current EACCES when blocked=0 and last_actuate_errno!=13 */
         const noBlockLabel = advLastErrno !== 0
-          ? ('Write check errno ' + advLastErrno)
+          ? ('Latest check errno ' + advLastErrno)
           : 'Write block unverified';
         document.getElementById('ledger-advisor').innerHTML =
           '<span>Proposed ' + recStr + ' → pump_rm ·</span>' +
@@ -1385,7 +1446,6 @@
     setButtonsDisabled(true);
 
     hasActionOutput = true;
-    if (action === 'crash_vitals') crashFaultTriggered = true;
     const out = document.getElementById('fault-out');
     const sOut = document.getElementById('shell-action-out');
     out.className = 'terminal-box status-warn';
@@ -1408,12 +1468,22 @@
         }
       }
       window.__lastActionOk = ok;
+      if (action === 'crash_vitals') {
+        if (ok) {
+          const m = /kill\s+-SEGV\s+(\d+)|pid=(\d+)/i.exec(txt || '');
+          const parsedPid = m ? Number(m[1] || m[2]) : 0;
+          pendingSigsegvPid = parsedPid > 0 ? parsedPid : lastKnownVitalsPid;
+        } else {
+          pendingSigsegvPid = 0;
+        }
+      }
       out.className = 'terminal-box ' + (ok ? 'status-ok' : 'status-err');
       sOut.className = 'terminal-box shell-sub-top ' + (ok ? 'status-ok' : 'status-err');
       out.textContent = txt;
       sOut.textContent = txt;
     } catch (e) {
       window.__lastActionOk = false;
+      if (action === 'crash_vitals') pendingSigsegvPid = 0;
       out.className = 'terminal-box status-err';
       sOut.className = 'terminal-box shell-sub-top status-err';
       out.textContent = 'Error: ' + e;
