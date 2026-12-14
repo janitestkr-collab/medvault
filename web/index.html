@@ -347,6 +347,18 @@
     overflow: hidden;
   }
 
+  .ecg-caption {
+    position: absolute;
+    top: 7px;
+    left: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: 0.01em;
+    pointer-events: none;
+    z-index: 1;
+  }
+
   #ecg-canvas {
     display: block;
     width: 100%;
@@ -401,6 +413,10 @@
 
   .ledger-right .text-crit {
     color: #f87171;
+  }
+
+  .ledger-right .text-warn {
+    color: var(--amber);
   }
 
   .ledger-right .text-ok {
@@ -664,13 +680,13 @@
         <h1 class="wordmark">MedVault</h1>
         <span class="env-pill">
           <span id="conn-dot" class="dot dot-warn" aria-hidden="true"></span>
-          <span id="conn-label">Runs on QNX OS 8.0 · Simulation</span>
+          <span id="conn-label">Connecting to QNX OS 8.0...</span>
         </span>
       </div>
 
       <div class="topbar-center">
-        <span id="secpol-chain-pill" class="status-pill" aria-live="polite">
-          secpol ACL Checking · Chain Checking
+        <span id="secpol-chain-pill" class="status-pill" aria-live="polite" title="secpol file presence check; mount ACL verified via getfacl /dev/med/pump">
+          secpol pending · Chain pending
         </span>
       </div>
 
@@ -683,25 +699,26 @@
       <!-- Hero Focal Card -->
       <section class="hero-card" aria-label="Infusion Interlock and Live Synthetic Vitals">
         <div class="hero-left">
-          <span id="pump-mode-badge" class="mode-badge">INFUSING · Nominal</span>
-          <div id="pump-rate-hero" class="rate-display" aria-live="polite">10.0 mL/h</div>
+          <span id="pump-mode-badge" class="mode-badge">WAITING · No telemetry</span>
+          <div id="pump-rate-hero" class="rate-display" aria-live="polite">--.- mL/h</div>
           <div class="pump-meta">
-            <span id="pump-dot" class="dot dot-ok" aria-hidden="true"></span>
-            <span id="pump-meta-text">pump_rm · PID — UNCHANGED</span>
+            <span id="pump-dot" class="dot dot-warn" aria-hidden="true"></span>
+            <span id="pump-meta-text">pump_rm · Waiting for telemetry</span>
           </div>
           <div id="pump-submeta-text" class="pump-submeta">
-            med_safetyd PID — (FIFO 30) · Total 0.000 mL · KVO transitions: 0
+            med_safetyd · Waiting for telemetry
           </div>
         </div>
 
         <div class="hero-right">
           <div class="vitals-strip" aria-label="Synthetic patient vitals">
-            <span class="vital-item"><span class="vital-label">HR</span><span id="v-hr" class="vital-val">-- bpm</span></span>
-            <span class="vital-item"><span class="vital-label">SpO2</span><span id="v-spo2" class="vital-val">--%</span></span>
-            <span class="vital-item"><span class="vital-label">BP</span><span id="v-bp" class="vital-val">--/--</span></span>
+            <span class="vital-item"><span class="vital-label">HR</span><span id="v-hr" class="vital-val dim">-- bpm</span></span>
+            <span class="vital-item"><span class="vital-label">SpO2</span><span id="v-spo2" class="vital-val dim">--%</span></span>
+            <span class="vital-item"><span class="vital-label">BP</span><span id="v-bp" class="vital-val dim">--/--</span></span>
           </div>
           <div class="ecg-wrap">
-            <canvas id="ecg-canvas" role="img" aria-label="Live synthetic ECG waveform from /dev/med/vitals"></canvas>
+            <span class="ecg-caption">Interpolated synthetic ECG</span>
+            <canvas id="ecg-canvas" role="img" aria-label="Interpolated synthetic ECG waveform from /dev/med/vitals"></canvas>
           </div>
         </div>
       </section>
@@ -714,20 +731,19 @@
             <span class="muted">(UID 0 · /dev/med/vitals)</span>
           </div>
           <div class="ledger-right" id="ledger-vitals">
-            <span class="dot dot-ok" aria-hidden="true"></span>
-            <span>PID — · Waiting for telemetry</span>
+            <span class="dot dot-warn" aria-hidden="true"></span>
+            <span class="text-muted">Waiting for telemetry</span>
           </div>
         </div>
 
         <div class="ledger-row" id="row-advisor">
           <div class="ledger-left">
             <span>med_advisor</span>
-            <span class="muted" id="advisor-uid-label">(UID 1001 · Advisory Only)</span>
+            <span class="muted" id="advisor-uid-label">(Waiting for telemetry)</span>
           </div>
           <div class="ledger-right" id="ledger-advisor">
-            <span>Proposed 10.0 mL/h → pump_rm ·</span>
-            <span class="dot dot-crit" aria-hidden="true"></span>
-            <span class="text-crit">EACCES (0 denied)</span>
+            <span class="dot dot-warn" aria-hidden="true"></span>
+            <span class="text-muted">Waiting for advisory telemetry</span>
           </div>
         </div>
 
@@ -737,8 +753,8 @@
             <span class="muted" id="blackbox-pid-label">(PID — · /dev/med/blackbox)</span>
           </div>
           <div class="ledger-right" id="ledger-blackbox">
-            <span class="dot dot-ok" aria-hidden="true"></span>
-            <span class="text-ok">0 SHA-256 Verified Entries</span>
+            <span class="dot dot-warn" aria-hidden="true"></span>
+            <span class="text-muted">Waiting for blackbox telemetry</span>
           </div>
         </div>
       </section>
@@ -769,9 +785,9 @@
             <button id="btn-drift" type="button" class="btn btn-ghost" data-action="ai_drift">AI Drift (22.0 mL/h)</button>
             <button id="btn-storm" type="button" class="btn btn-ghost" data-action="cpu_storm">CPU Load (4s)</button>
           </div>
-          <span id="advisor-detail-line" class="sub-label">MLP NOMINAL · score 0.00 · window 0/8</span>
+          <span id="advisor-detail-line" class="sub-label">MLP waiting for telemetry</span>
         </div>
-        <div id="fault-out" class="terminal-box" aria-live="polite">Ready. Connected to live QNX OS 8.0 target in QEMU.</div>
+        <div id="fault-out" class="terminal-box" aria-live="polite">Waiting for live QNX OS 8.0 telemetry...</div>
       </section>
 
       <section id="panel-blackbox" class="tabpanel" role="tabpanel" aria-labelledby="tab-blackbox" hidden>
@@ -833,6 +849,8 @@
   let stateBusy = false;
   let sysBusy = false;
   let actionBusy = false;
+  let hasActionOutput = false;
+  let crashFaultTriggered = false;
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = prefersReducedMotion.matches;
@@ -1047,7 +1065,53 @@
     });
   });
 
+  function renderDisconnected(reasonText) {
+    const hasPrior = Boolean(window.__lastState);
+    const connDot = document.getElementById('conn-dot');
+    const connLabel = document.getElementById('conn-label');
+    connDot.className = 'dot dot-crit';
+    connLabel.textContent = 'Disconnected · QNX OS 8.0';
+
+    document.getElementById('secpol-chain-pill').textContent =
+      hasPrior ? 'Telemetry disconnected · Last sample stale' : 'Telemetry disconnected · Waiting';
+
+    document.getElementById('pump-mode-badge').textContent =
+      hasPrior ? 'DISCONNECTED · Last sample' : 'DISCONNECTED · No telemetry';
+    if (!hasPrior) {
+      document.getElementById('pump-rate-hero').textContent = '--.- mL/h';
+    }
+    document.getElementById('pump-dot').className = 'dot dot-crit';
+    document.getElementById('pump-meta-text').textContent =
+      'pump_rm · Telemetry disconnected' + (reasonText ? ' (' + reasonText + ')' : '');
+
+    document.getElementById('v-hr').className = 'vital-val dim';
+    document.getElementById('v-spo2').className = 'vital-val dim';
+    document.getElementById('v-bp').className = 'vital-val dim';
+
+    ingestLiveVitalsSample(null, false);
+    if (reducedMotion) drawEcgFrame();
+
+    document.getElementById('ledger-vitals').innerHTML =
+      '<span class="dot dot-crit" aria-hidden="true"></span>' +
+      '<span class="text-crit">Disconnected</span>' +
+      '<span class="text-muted">(' + (hasPrior ? 'last sample stale' : 'waiting for telemetry') + ')</span>';
+
+    document.getElementById('ledger-advisor').innerHTML =
+      '<span class="dot dot-crit" aria-hidden="true"></span>' +
+      '<span class="text-crit">Disconnected</span>' +
+      '<span class="text-muted">(advisory telemetry unavailable)</span>';
+
+    document.getElementById('ledger-blackbox').innerHTML =
+      '<span class="dot dot-crit" aria-hidden="true"></span>' +
+      '<span class="text-crit">Unverified</span>' +
+      '<span class="text-muted">(telemetry disconnected)</span>';
+  }
+
   function renderState(s) {
+    if (!s || typeof s !== 'object' || s.error) {
+      renderDisconnected(s && s.error ? String(s.error) : 'invalid state');
+      return;
+    }
     window.__lastState = s;
 
     const connDot = document.getElementById('conn-dot');
@@ -1055,63 +1119,97 @@
     connDot.className = 'dot dot-ok';
     connLabel.textContent = 'Runs on QNX OS 8.0 · Simulation';
 
-    const bbCount = Number(s.audit_entries_count || window.__blackboxCount || 0);
-    const secpolTxt = s.secpol_active ? 'secpol ACL Active' : 'secpol File Missing';
-    const chainTxt = s.audit_chain_valid ? ('Chain Valid (' + bbCount + ')') : ('Chain Mismatch (' + bbCount + ')');
+    if (!hasActionOutput) {
+      document.getElementById('fault-out').textContent = 'Ready. Connected to live QNX OS 8.0 target in QEMU.';
+    }
+
+    const secpolVal = s.secpol_active;
+    const secpolTxt = (secpolVal === 1 || secpolVal === true)
+      ? 'secpol file present'
+      : ((secpolVal === 0 || secpolVal === false) ? 'secpol file absent' : 'secpol pending');
+
+    const hasAuditCount = s.audit_entries_count !== undefined && s.audit_entries_count !== null && Number.isFinite(Number(s.audit_entries_count));
+    const stateAuditCount = hasAuditCount ? Number(s.audit_entries_count) : null;
+    const chainValid = (s.audit_chain_valid === 1 || s.audit_chain_valid === true);
+    const chainExplicitFalse = (s.audit_chain_valid === 0 || s.audit_chain_valid === false);
+    const chainTxt = (chainValid && stateAuditCount !== null)
+      ? ('Chain Valid (' + stateAuditCount + ')')
+      : (chainExplicitFalse
+          ? ('Chain Unverified (' + (stateAuditCount !== null ? stateAuditCount : '—') + ')')
+          : 'Chain Pending');
     document.getElementById('secpol-chain-pill').textContent = secpolTxt + ' · ' + chainTxt;
 
-    const vPid = Number(s.vitals.vitals_pid || 0);
-    const pPid = Number(s.pump.pump_pid || 0);
+    const vitals = (s.vitals && typeof s.vitals === 'object') ? s.vitals : {};
+    const pump = (s.pump && typeof s.pump === 'object') ? s.pump : {};
+    const adv = (s.advisory && typeof s.advisory === 'object') ? s.advisory : null;
+
+    const vPid = Number(vitals.vitals_pid || 0);
+    const pPid = Number(pump.pump_pid || 0);
     if (!initialVitalsPid && vPid > 0) initialVitalsPid = vPid;
     if (!initialPumpPid && pPid > 0) initialPumpPid = pPid;
 
-    const vOnline = (s.vitals_online !== 0);
+    const vOnline = (s.vitals_online === 1 || s.vitals_online === true);
+    const pOnline = (s.pump_online === 1 || s.pump_online === true);
+    const resetHold = (s.reset_hold_kvo === 1 || s.reset_hold_kvo === true);
     const modes = ['INFUSING', 'KVO_SAFE', 'ESTOP'];
-    const modeName = modes[s.pump.mode] || 'UNKNOWN';
-    const rate = Number(s.pump.actual_ml_hr || 0);
-    const total = Number(s.pump.total_infused_ml || 0);
-    const authDeny = Number(s.pump.auth_reject_count || 0);
-    const kvoCount = Number(s.pump.kvo_transition_count || 0);
+    const hasPumpMode = pump.mode !== undefined && pump.mode !== null && Number(pump.mode) in modes;
+    const modeName = hasPumpMode ? modes[Number(pump.mode)] : 'UNKNOWN';
+    const hasRate = pump.actual_ml_hr !== undefined && pump.actual_ml_hr !== null && Number.isFinite(Number(pump.actual_ml_hr));
+    const rate = hasRate ? Number(pump.actual_ml_hr) : 0;
+    const total = Number(pump.total_infused_ml || 0);
+    const authDeny = Number(pump.auth_reject_count || 0);
+    const kvoCount = Number(pump.kvo_transition_count || 0);
     const restarts = Number(s.vitals_restarts_seen || 0);
 
     const badge = document.getElementById('pump-mode-badge');
-    if (modeName === 'KVO_SAFE') {
-      badge.textContent = 'KVO_SAFE · Fallback Active';
+    if (!pOnline) {
+      badge.textContent = hasRate ? 'PUMP OFFLINE · Last sample' : 'PUMP OFFLINE · Waiting';
+    } else if (modeName === 'KVO_SAFE') {
+      badge.textContent = resetHold ? 'KVO_SAFE · Latched (reset hold)' : 'KVO_SAFE · Fallback Active';
     } else if (modeName === 'ESTOP') {
       badge.textContent = 'ESTOP · Interlock Halted';
-    } else {
+    } else if (modeName === 'INFUSING') {
       badge.textContent = 'INFUSING · Nominal';
+    } else {
+      badge.textContent = 'WAITING · Unknown pump state';
     }
 
-    document.getElementById('pump-rate-hero').textContent = rate.toFixed(1) + ' mL/h';
+    document.getElementById('pump-rate-hero').textContent = hasRate ? (rate.toFixed(1) + ' mL/h') : '--.- mL/h';
 
     const pumpDot = document.getElementById('pump-dot');
-    pumpDot.className = 'dot ' + (s.pump_online ? 'dot-ok' : 'dot-crit');
+    pumpDot.className = 'dot ' + (pOnline ? 'dot-ok' : 'dot-crit');
 
     const pumpMetaEl = document.getElementById('pump-meta-text');
     const unchangedTag = (!initialPumpPid || pPid === initialPumpPid) ? 'UNCHANGED' : ('PID ' + pPid);
-    if (modeName === 'KVO_SAFE') {
+    if (!pOnline) {
+      pumpMetaEl.textContent = 'pump_rm · OFFLINE' + (pPid > 0 ? (' (last PID ' + pPid + ', last ' + rate.toFixed(1) + ' mL/h)') : ' (awaiting pump_rm)');
+    } else if (modeName === 'KVO_SAFE') {
       pumpMetaEl.textContent = 'pump_rm · PID ' + pPid + ' ' + unchangedTag + ' (commanded ' + prevPumpRate.toFixed(1) + ' → ' + rate.toFixed(1) + ' mL/h)';
-    } else {
+    } else if (modeName === 'INFUSING') {
       prevPumpRate = rate;
-      pumpMetaEl.textContent = 'pump_rm · PID ' + pPid + ' ' + unchangedTag + ' (commanded ' + Number(s.pump.commanded_ml_hr || rate).toFixed(1) + ' mL/h)';
+      pumpMetaEl.textContent = 'pump_rm · PID ' + pPid + ' ' + unchangedTag + ' (commanded ' + Number(pump.commanded_ml_hr || rate).toFixed(1) + ' mL/h)';
+    } else {
+      pumpMetaEl.textContent = 'pump_rm · PID ' + (pPid || '—') + ' (state unavailable)';
     }
 
+    const safetyPidTxt = s.safety_pid ? String(s.safety_pid) : '—';
+    const lastReasonTxt = pump.last_reason ? String(pump.last_reason) : 'no reason reported';
     document.getElementById('pump-submeta-text').textContent =
-      'med_safetyd PID ' + s.safety_pid + ' (FIFO 30) · Total ' + total.toFixed(3) + ' mL · KVO transitions: ' + kvoCount + ' · ' + s.pump.last_reason;
+      'med_safetyd PID ' + safetyPidTxt + ' (FIFO 30) · Total ' + total.toFixed(3) + ' mL · KVO transitions: ' + kvoCount + (resetHold ? ' · reset_hold_kvo=1' : '') + ' · ' + lastReasonTxt;
 
     const hrEl = document.getElementById('v-hr');
     const spo2El = document.getElementById('v-spo2');
     const bpEl = document.getElementById('v-bp');
-    hrEl.textContent = s.vitals.heart_rate_bpm + ' bpm';
-    spo2El.textContent = s.vitals.spo2_pct + '%';
-    bpEl.textContent = s.vitals.systolic_mmhg + '/' + s.vitals.diastolic_mmhg;
+    const hasVitals = vitals.heart_rate_bpm !== undefined && vitals.spo2_pct !== undefined && vitals.systolic_mmhg !== undefined;
+    hrEl.textContent = hasVitals ? (vitals.heart_rate_bpm + ' bpm') : '-- bpm';
+    spo2El.textContent = hasVitals ? (vitals.spo2_pct + '%') : '--%';
+    bpEl.textContent = hasVitals ? (vitals.systolic_mmhg + '/' + vitals.diastolic_mmhg) : '--/--';
 
-    hrEl.className = 'vital-val' + (!vOnline ? ' dim' : '');
-    spo2El.className = 'vital-val' + (!vOnline ? ' dim' : (s.vitals.spo2_pct < 90 ? ' crit' : ''));
-    bpEl.className = 'vital-val' + (!vOnline ? ' dim' : '');
+    hrEl.className = 'vital-val' + (!vOnline || !hasVitals ? ' dim' : '');
+    spo2El.className = 'vital-val' + (!vOnline || !hasVitals ? ' dim' : (vitals.spo2_pct < 90 ? ' crit' : ''));
+    bpEl.className = 'vital-val' + (!vOnline || !hasVitals ? ' dim' : '');
 
-    ingestLiveVitalsSample(s.vitals, vOnline);
+    ingestLiveVitalsSample(vitals, vOnline);
     if (reducedMotion) drawEcgFrame();
 
     /* Row 1: vitals_rm */
@@ -1120,56 +1218,107 @@
     if (!vOnline) {
       vRow.innerHTML =
         '<span class="dot dot-crit" aria-hidden="true"></span>' +
-        '<span class="text-crit">SIGSEGV · offline (awaiting slm restart)</span>';
+        '<span class="text-crit">Offline (last sample)</span>' +
+        '<span class="text-muted">(awaiting vitals_rm)</span>';
     } else if (pidChanged || restarts > 0) {
       let suffix = '';
-      if (s.vitals.hypoxia_injected) suffix = ' · Hypoxia (SpO2 ' + s.vitals.spo2_pct + '%)';
-      else if (s.vitals.drift_injected) suffix = ' · Synthetic drift active';
+      if (vitals.hypoxia_injected) suffix = ' · Hypoxia (SpO2 ' + vitals.spo2_pct + '%)';
+      else if (vitals.drift_injected) suffix = ' · Synthetic drift active';
       const pidTrace = pidChanged ? ('PID ' + initialVitalsPid + ' → ' + vPid) : ('PID ' + vPid + ', restarts: ' + restarts);
+      const restartHeading = crashFaultTriggered ? 'SIGSEGV → slm restarted' : 'slm restarted';
       vRow.innerHTML =
         '<span class="dot dot-crit" aria-hidden="true"></span>' +
-        '<span class="text-crit">SIGSEGV → slm restarted</span>' +
+        '<span class="text-crit">' + escapeHtml(restartHeading) + '</span>' +
         '<span class="text-muted">(' + escapeHtml(pidTrace) + escapeHtml(suffix) + ')</span>';
-    } else if (s.vitals.hypoxia_injected) {
+    } else if (vitals.hypoxia_injected) {
       vRow.innerHTML =
         '<span class="dot dot-crit" aria-hidden="true"></span>' +
-        '<span class="text-crit">Hypoxia active (SpO2 ' + s.vitals.spo2_pct + '%)</span>' +
-        '<span class="text-muted">· PID ' + vPid + ' · seq #' + s.vitals.seq + '</span>';
-    } else if (s.vitals.drift_injected) {
+        '<span class="text-crit">Hypoxia active (SpO2 ' + vitals.spo2_pct + '%)</span>' +
+        '<span class="text-muted">· PID ' + vPid + ' · seq #' + vitals.seq + '</span>';
+    } else if (vitals.drift_injected) {
       vRow.innerHTML =
         '<span class="dot dot-warn" aria-hidden="true"></span>' +
         '<span>Synthetic drift active</span>' +
-        '<span class="text-muted">· PID ' + vPid + ' · seq #' + s.vitals.seq + '</span>';
+        '<span class="text-muted">· PID ' + vPid + ' · seq #' + vitals.seq + '</span>';
     } else {
       vRow.innerHTML =
         '<span class="dot dot-ok" aria-hidden="true"></span>' +
-        '<span class="text-ok">Nominal · PID ' + vPid + '</span>' +
-        '<span class="text-muted">(seq #' + s.vitals.seq + ')</span>';
+        '<span class="text-ok">Nominal · PID ' + (vPid || '—') + '</span>' +
+        '<span class="text-muted">(seq #' + Number(vitals.seq || 0) + ')</span>';
     }
 
     /* Row 2: med_advisor */
-    const advUid = Number(s.advisory.advisor_uid || 1001);
-    const advPid = Number(s.advisory.advisor_pid || 0);
-    const advRec = Number(s.advisory.recommended_ml_hr || 10.0);
-    const advLbl = s.advisory.model_label || 'NOMINAL';
-    const advScore = Number(s.advisory.anomaly_score || 0);
-    const advWin = Number(s.advisory.window_filled || 0);
-    document.getElementById('advisor-uid-label').textContent = '(UID ' + advUid + ' · PID ' + advPid + ' · Advisory Only)';
-    document.getElementById('ledger-advisor').innerHTML =
-      '<span>Proposed ' + advRec.toFixed(1) + ' mL/h → pump_rm ·</span>' +
-      '<span class="dot dot-crit" aria-hidden="true"></span>' +
-      '<span class="text-crit">EACCES</span>' +
-      '<span class="text-muted">(' + authDeny + ' denied · ' + escapeHtml(advLbl) + ')</span>';
+    const hasAdvUid = Boolean(
+      adv &&
+      adv.advisor_uid !== undefined &&
+      adv.advisor_uid !== null &&
+      adv.advisor_uid !== '' &&
+      Number.isFinite(Number(adv.advisor_uid))
+    );
+    const advUid = hasAdvUid ? Number(adv.advisor_uid) : null;
+    const advPid = adv && Number.isFinite(Number(adv.advisor_pid)) ? Number(adv.advisor_pid) : 0;
+    const hasAdvRec = Boolean(adv && adv.recommended_ml_hr !== undefined && adv.recommended_ml_hr !== null && Number.isFinite(Number(adv.recommended_ml_hr)));
+    const advRec = hasAdvRec ? Number(adv.recommended_ml_hr) : null;
+    const advLbl = (adv && adv.model_label) ? String(adv.model_label) : 'Waiting';
+    const advScore = adv && Number.isFinite(Number(adv.anomaly_score)) ? Number(adv.anomaly_score) : 0;
+    const advWin = adv && Number.isFinite(Number(adv.window_filled)) ? Number(adv.window_filled) : 0;
+    const advBlocked = Boolean(adv && (adv.direct_pump_write_blocked === 1 || adv.direct_pump_write_blocked === true));
+    const advActDenied = adv && Number.isFinite(Number(adv.actuate_denied)) ? Number(adv.actuate_denied) : 0;
+    const advLastErrno = adv && Number.isFinite(Number(adv.last_actuate_errno)) ? Number(adv.last_actuate_errno) : 0;
+    const hasEaccesProof = advBlocked || advLastErrno === 13 || advActDenied > 0;
 
-    document.getElementById('advisor-detail-line').textContent =
-      'MLP ' + advLbl + ' · score ' + advScore.toFixed(2) + ' · window ' + advWin + '/8 · rec ' + advRec.toFixed(1) + ' mL/h';
+    if (!hasAdvUid) {
+      document.getElementById('advisor-uid-label').textContent = '(Waiting for advisory)';
+    } else if (advPid > 0) {
+      document.getElementById('advisor-uid-label').textContent = '(UID ' + advUid + ' · PID ' + advPid + ' · Advisory Only)';
+    } else {
+      document.getElementById('advisor-uid-label').textContent = '(UID ' + advUid + ' · Advisory Only)';
+    }
+
+    if (!adv || (!hasAdvUid && advPid <= 0 && !hasAdvRec)) {
+      document.getElementById('ledger-advisor').innerHTML =
+        '<span class="dot dot-warn" aria-hidden="true"></span>' +
+        '<span class="text-muted">Waiting for advisory telemetry (pump rejects: ' + authDeny + ')</span>';
+      document.getElementById('advisor-detail-line').textContent = 'MLP waiting for telemetry';
+    } else {
+      const recStr = advRec !== null ? (advRec.toFixed(1) + ' mL/h') : '--.- mL/h';
+      const detailCounts = 'AI denied: ' + advActDenied + ' · pump rejects: ' + authDeny + ' · ' + escapeHtml(advLbl);
+      if (hasEaccesProof) {
+        document.getElementById('ledger-advisor').innerHTML =
+          '<span>Proposed ' + recStr + ' → pump_rm ·</span>' +
+          '<span class="dot dot-crit" aria-hidden="true"></span>' +
+          '<span class="text-crit">EACCES</span>' +
+          '<span class="text-muted">(' + detailCounts + ')</span>';
+      } else {
+        const noBlockLabel = advLastErrno !== 0
+          ? ('Write check errno ' + advLastErrno)
+          : 'Write block unverified';
+        document.getElementById('ledger-advisor').innerHTML =
+          '<span>Proposed ' + recStr + ' → pump_rm ·</span>' +
+          '<span class="dot dot-warn" aria-hidden="true"></span>' +
+          '<span class="text-warn">' + escapeHtml(noBlockLabel) + '</span>' +
+          '<span class="text-muted">(' + detailCounts + ')</span>';
+      }
+      document.getElementById('advisor-detail-line').textContent =
+        'MLP ' + advLbl + ' · score ' + advScore.toFixed(2) + ' · window ' + advWin + '/8 · rec ' + recStr;
+    }
 
     /* Row 3: blackbox_rm */
-    document.getElementById('blackbox-pid-label').textContent = '(PID ' + s.blackbox_pid + ' · /dev/med/blackbox)';
-    document.getElementById('ledger-blackbox').innerHTML =
-      '<span class="dot ' + (s.audit_chain_valid ? 'dot-ok' : 'dot-crit') + '" aria-hidden="true"></span>' +
-      '<span class="' + (s.audit_chain_valid ? 'text-ok' : 'text-crit') + '">' + bbCount + ' SHA-256 Verified Entries</span>' +
-      '<span class="text-muted">(' + (s.audit_chain_valid ? 'hash chain valid' : 'mismatch') + ')</span>';
+    const bbPidTxt = s.blackbox_pid ? String(s.blackbox_pid) : '—';
+    document.getElementById('blackbox-pid-label').textContent = '(PID ' + bbPidTxt + ' · /dev/med/blackbox)';
+    if (chainValid && stateAuditCount !== null) {
+      document.getElementById('ledger-blackbox').innerHTML =
+        '<span class="dot dot-ok" aria-hidden="true"></span>' +
+        '<span class="text-ok">' + stateAuditCount + ' SHA-256 Verified Entries</span>' +
+        '<span class="text-muted">(hash chain valid)</span>';
+    } else {
+      const countLabel = stateAuditCount !== null ? (stateAuditCount + ' state entries') : 'count unavailable';
+      const reasonLabel = chainExplicitFalse ? 'chain mismatch' : 'unverified';
+      document.getElementById('ledger-blackbox').innerHTML =
+        '<span class="dot dot-crit" aria-hidden="true"></span>' +
+        '<span class="text-crit">Unverified</span>' +
+        '<span class="text-muted">(' + countLabel + ' · ' + reasonLabel + ')</span>';
+    }
   }
 
   async function pollBlackbox() {
@@ -1181,7 +1330,7 @@
       window.__blackboxCount = lines.length;
 
       document.getElementById('bb-summary-line').textContent =
-        '/dev/med/blackbox · ' + lines.length + ' SHA-256 verified entries (in-memory ring, max 128)';
+        '/dev/med/blackbox · ' + lines.length + ' shown log entries (in-memory ring, max 128)';
 
       const htmlRows = lines.slice().reverse().map((l) =>
         '<div class="audit-row">' + escapeHtml(l) + '</div>'
@@ -1202,16 +1351,8 @@
       const s = await r.json();
       renderState(s);
       await pollBlackbox();
-      if (window.__lastState && window.__blackboxCount > 0) {
-        const secpolTxt = window.__lastState.secpol_active ? 'secpol ACL Active' : 'secpol File Missing';
-        const chainTxt = window.__lastState.audit_chain_valid
-          ? ('Chain Valid (' + window.__blackboxCount + ')')
-          : ('Chain Mismatch (' + window.__blackboxCount + ')');
-        document.getElementById('secpol-chain-pill').textContent = secpolTxt + ' · ' + chainTxt;
-      }
     } catch (e) {
-      document.getElementById('conn-dot').className = 'dot dot-warn';
-      document.getElementById('conn-label').textContent = 'Reconnecting to QNX OS 8.0...';
+      renderDisconnected(e && e.message ? e.message : 'fetch failed');
     } finally {
       stateBusy = false;
     }
@@ -1243,6 +1384,8 @@
     actionBusy = true;
     setButtonsDisabled(true);
 
+    hasActionOutput = true;
+    if (action === 'crash_vitals') crashFaultTriggered = true;
     const out = document.getElementById('fault-out');
     const sOut = document.getElementById('shell-action-out');
     out.className = 'terminal-box status-warn';
@@ -1311,11 +1454,15 @@
     setTimeout(sysLoop, 7000);
   }
 
-  drawEcgFrame();
-  window.requestAnimationFrame(animateEcg);
-  pollSysinfo();
-  stateLoop();
-  setTimeout(sysLoop, 7000);
+  async function init() {
+    drawEcgFrame();
+    window.requestAnimationFrame(animateEcg);
+    await pollState();
+    await pollSysinfo();
+    setTimeout(stateLoop, 380);
+    setTimeout(sysLoop, 7000);
+  }
+  init();
 })();
 </script>
 </body>

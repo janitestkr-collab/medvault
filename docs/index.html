@@ -1422,7 +1422,7 @@ p {
           <div class="schematic-panel">
             <svg id="hero-schematic" class="hero-svg" viewBox="0 0 680 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hero-lanes-title hero-lanes-desc">
               <title id="hero-lanes-title">MedVault Process Isolation and Fallback Schematic</title>
-              <desc id="hero-lanes-desc">Three isolated MedVault user-space swimlanes running on QNX OS 8.0: vitals_rm receives SIGSEGV and recovers via slm restart from PID 1789978 to 2510866; secpol sets the mount ACL. pump_rm rejects UID 1001 writes with EACCES; pump_rm keeps PID 1789977 unchanged in KVO_SAFE 1.0 mL/h while blackbox_rm records Final reset in the demo (2:24-2:44) - 12 verified entries.</desc>
+              <desc id="hero-lanes-desc">Three isolated MedVault user-space swimlanes running on QNX OS 8.0: vitals_rm receives SIGSEGV and recovers via slm restart from PID 741403 to 1269762; secpol sets the mount ACL. pump_rm rejects UID 1001 writes with EACCES; pump_rm keeps PID 741402 unchanged in KVO_SAFE 1.0 mL/h while blackbox_rm records Final reset in the demo (2:24-2:44) - 12 verified entries.</desc>
 
               <rect width="680" height="370" fill="#0f1011"/>
 
@@ -1442,7 +1442,7 @@ p {
                 <line class="anim-draw" style="--len: 204; --delay: 0.22s;" x1="292" y1="56" x2="496" y2="56" stroke="#8a8f98" stroke-width="1.5"/>
                 <path class="anim-pop" style="--delay: 0.42s;" d="M 491 51.5 L 497.5 56 L 491 60.5" fill="none" stroke="#8a8f98" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
 
-                <text class="anim-pop" style="--delay: 0.42s;" x="510" y="60" fill="#d0d6e0" font-size="11.5" font-family="ui-monospace, 'SF Mono', Consolas, monospace">PID 1789978 &#8594; 2510866</text>
+                <text class="anim-pop" style="--delay: 0.42s;" x="510" y="60" fill="#d0d6e0" font-size="11.5" font-family="ui-monospace, 'SF Mono', Consolas, monospace">PID 741403 &#8594; 1269762</text>
               </g>
 
               <line x1="0" y1="110" x2="680" y2="110" stroke="#23252a" stroke-width="1"/>
@@ -1470,7 +1470,7 @@ p {
 
                 <line class="anim-draw" style="--len: 214; --delay: 0.24s;" x1="142" y1="268" x2="356" y2="268" stroke="#27a644" stroke-width="2" stroke-linecap="round"/>
 
-                <text class="anim-pop" style="--delay: 0.44s;" x="370" y="272" fill="#27a644" font-size="11.5" font-family="ui-monospace, 'SF Mono', Consolas, monospace">PID 1789977 UNCHANGED &#183; KVO_SAFE 1.0 mL/h</text>
+                <text class="anim-pop" style="--delay: 0.44s;" x="370" y="272" fill="#27a644" font-size="11.5" font-family="ui-monospace, 'SF Mono', Consolas, monospace">PID 741402 UNCHANGED &#183; KVO_SAFE 1.0 mL/h</text>
               </g>
 
               <line x1="0" y1="318" x2="680" y2="318" stroke="#23252a" stroke-width="1"/>
@@ -1482,7 +1482,7 @@ p {
           <dl class="hero-mobile-summary" aria-label="Hero schematic key PIDs and flow summary">
             <div class="hero-summary-row">
               <dt><code>vitals_rm</code></dt>
-              <dd><span class="text-crimson">SIGSEGV</span> &rarr; <code>slm</code> restart (<span class="nowrap">PID 1789978 &rarr; 2510866</span>)</dd>
+              <dd><span class="text-crimson">SIGSEGV</span> &rarr; <code>slm</code> restart (<span class="nowrap">PID 741403 &rarr; 1269762</span>)</dd>
             </div>
             <div class="hero-summary-row">
               <dt><code>med_advisor</code></dt>
@@ -1490,7 +1490,7 @@ p {
             </div>
             <div class="hero-summary-row">
               <dt><code>pump_rm</code></dt>
-              <dd><span class="text-emerald">PID 1789977 unchanged</span> &middot; flow 10 &rarr; 1.0 mL/h (<code>KVO_SAFE</code>)</dd>
+              <dd><span class="text-emerald">PID 741402 unchanged</span> &middot; flow 10 &rarr; 1.0 mL/h (<code>KVO_SAFE</code>)</dd>
             </div>
             <div class="hero-summary-row">
               <dt><code>blackbox_rm</code></dt>
@@ -1520,13 +1520,13 @@ p {
 
         <div class="evidence-grid">
           <figure class="evidence-figure">
-            <img src="assets/05-ai-boundary-eacces.png" width="1920" height="960" loading="lazy" alt="Live MedVault dashboard on QNX OS 8.0 showing med_advisor UID 1001 PID 1789979 suggesting 22.0 mL/h while pump_rm PID 1789977 blocks open and devctl with EACCES (auth_deny 3 to 5, 5 denied), blackbox_rm PID 1789976 shows 11 verified entries, and vitals_rm PID 2510866 recovered from 1789978.">
-            <figcaption><strong>UID 1001 AI boundary:</strong> <code>med_advisor</code> (PID <code>1789979</code>) suggests <code>22.0 mL/h</code> under drift; <code>pump_rm</code> (PID <code>1789977</code>) returns <code>EACCES (13)</code> on <code>open</code> and <code>devctl</code> (<code>auth_deny: 3 &rarr; 5</code>, 5 denied) with <code>11</code> verified <code>blackbox_rm</code> entries visible while nominal flow holds unchanged and <code>vitals_rm</code> shows its recovered PID <code>2510866</code> (from <code>1789978</code>).</figcaption>
+            <img src="assets/05-ai-boundary-eacces.png" width="1920" height="960" loading="lazy" alt="Live MedVault dashboard on QNX OS 8.0 showing med_advisor UID 1001 PID 741404 suggesting 22.0 mL/h while pump_rm PID 741402 blocks open and devctl with EACCES (AI denied: 1, pump rejects: 5, auth_deny 3 to 5), blackbox_rm PID 741401 shows 11 verified entries, and vitals_rm PID 1269762 recovered from 741403.">
+            <figcaption><strong>UID 1001 AI boundary:</strong> <code>med_advisor</code> (PID <code>741404</code>) suggests <code>22.0 mL/h</code> under drift; <code>pump_rm</code> (PID <code>741402</code>) returns <code>EACCES (13)</code> on <code>open</code> and <code>devctl</code> (<code>auth_deny: 3 &rarr; 5</code>, AI denied <code>1</code>, pump rejects <code>5</code>) with <code>11</code> verified <code>blackbox_rm</code> entries visible while nominal flow holds unchanged and <code>vitals_rm</code> shows its recovered PID <code>1269762</code> (from <code>741403</code>).</figcaption>
           </figure>
 
           <figure class="evidence-figure">
-            <img src="assets/03-live-qnx-shell-evidence.png" width="1920" height="960" loading="lazy" alt="Live MedVault console and target shell in QEMU showing /dev/med/vitals (PID 1789978), /dev/med/pump (PID 1789977, writer med_safetyd PID 1789980 FIFO 30), med_advisor UID 1001 PID 1789979, slog2info output, and initial SHA-256 blackbox_rm PID 1789976 entries #001 to #003.">
-            <figcaption><strong>Live target shell &amp; process proof:</strong> <code>/dev/med/vitals</code> (PID <code>1789978</code>), <code>/dev/med/pump</code> (PID <code>1789977</code>, <code>med_safetyd</code> PID <code>1789980</code> FIFO 30), <code>slog2info</code>, and initial SHA-256 <code>blackbox_rm</code> (PID <code>1789976</code>) entries (<code>#001&ndash;#003</code> visible here; <a href="https://youtu.be/hcWSK4uTl5o" target="_blank" rel="noopener noreferrer">Final reset in the demo (2:24&ndash;2:44) &middot; 12 verified entries</a>).</figcaption>
+            <img src="assets/03-live-qnx-shell-evidence.png" width="1920" height="960" loading="lazy" alt="Live MedVault console and target shell in QEMU showing /dev/med/vitals (PID 741403), /dev/med/pump (PID 741402, writer med_safetyd PID 741405 FIFO 30), med_advisor UID 1001 PID 741404, slog2info output, and initial SHA-256 blackbox_rm PID 741401 entries #001 to #003.">
+            <figcaption><strong>Live target shell &amp; process proof:</strong> <code>/dev/med/vitals</code> (PID <code>741403</code>), <code>/dev/med/pump</code> (PID <code>741402</code>, <code>med_safetyd</code> PID <code>741405</code> FIFO 30), <code>slog2info</code>, and initial SHA-256 <code>blackbox_rm</code> (PID <code>741401</code>) entries (<code>#001&ndash;#003</code> visible here; <a href="https://youtu.be/hcWSK4uTl5o" target="_blank" rel="noopener noreferrer">Final reset in the demo (2:24&ndash;2:44) &middot; 12 verified entries</a>).</figcaption>
           </figure>
         </div>
       </div>
@@ -1679,7 +1679,7 @@ p {
                 <h3 class="panel-title">AI drift write rejected</h3>
                 <p class="panel-summary">Synthetic drift maps to a deliberately wrong 22.0 mL/h suggestion. Both write calls from UID 1001 return <code>EACCES</code>.</p>
                 <dl class="state-list">
-                  <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> (PID 1789977 unchanged)</dd></div>
+                  <div class="state-row"><dt>Pump mode</dt><dd class="tone-nominal"><code>INFUSING</code> (PID 741402 unchanged)</dd></div>
                   <div class="state-row"><dt>AI output</dt><dd class="tone-safety"><code>ESCALATION_DRIFT</code> (22.0 mL/h)</dd></div>
                   <div class="state-row"><dt>Access guard</dt><dd class="tone-safety"><code>pump_rm</code> checks caller effective UID; <code>EACCES</code> (13) on open and devctl</dd></div>
                   <div class="state-row"><dt>Reproduce</dt><dd><code>/data/medvault/bin/test_ai_boundary</code></dd></div>
@@ -1690,10 +1690,10 @@ p {
             <div class="explorer-panel" role="tabpanel" id="panel-sigsegv" aria-labelledby="tab-sigsegv" hidden>
               <div class="panel-inner">
                 <h3 class="panel-title">Driver SIGSEGV contained</h3>
-                <p class="panel-summary">Killing <code>vitals_rm</code> triggers <code>KVO_SAFE</code> while QNX <code>slm</code> performs isolated recovery of only <code>vitals_rm</code> with a new PID (<code class="nowrap">1789978 &#8594; 2510866</code>).</p>
+                <p class="panel-summary">Killing <code>vitals_rm</code> triggers <code>KVO_SAFE</code> while QNX <code>slm</code> performs isolated recovery of only <code>vitals_rm</code> with a new PID (<code class="nowrap">741403 &#8594; 1269762</code>).</p>
                 <dl class="state-list">
                   <div class="state-row"><dt>Safe flow</dt><dd class="tone-safety"><code>KVO_SAFE</code> 1.0 mL/h</dd></div>
-                  <div class="state-row"><dt>PID continuity</dt><dd class="tone-nominal"><code>pump_rm</code> (1789977) and <code>med_safetyd</code> (1789980) unchanged</dd></div>
+                  <div class="state-row"><dt>PID continuity</dt><dd class="tone-nominal"><code>pump_rm</code> (741402) and <code>med_safetyd</code> (741405) unchanged</dd></div>
                   <div class="state-row"><dt>Audit trail</dt><dd><code>FAULT_KVO</code>, <code>VITALS_PID_NEW</code> (10.0 mL/h restored)</dd></div>
                   <div class="state-row"><dt>Reproduce</dt><dd><code>slay -s SEGV vitals_rm</code> (<a href="https://github.com/janitestkr-collab/medvault/blob/main/codelab/medvault-windows-qemu.md#2-sending-sigsegv-to-vitals_rm" target="_blank" rel="noopener noreferrer">SIGSEGV guide</a>)</dd></div>
                 </dl>
@@ -1980,12 +1980,12 @@ p {
               <tr>
                 <th scope="row">UID 1001 &amp; 2000 write guard</th>
                 <td data-label="App check"><span class="status-tag verified">Verified</span></td>
-                <td data-label="Observed app output"><code>pump_rm</code> (PID <code>1789977</code>) returned <code>EACCES (13)</code> on <code>open</code>/<code>devctl</code>; <code>med_advisor</code> suggested 22.0 mL/h while app flow held 10.0 mL/h.</td>
+                <td data-label="Observed app output"><code>pump_rm</code> (PID <code>741402</code>) returned <code>EACCES (13)</code> on <code>open</code>/<code>devctl</code>; <code>med_advisor</code> suggested 22.0 mL/h while app flow held 10.0 mL/h.</td>
               </tr>
               <tr>
                 <th scope="row">Driver SIGSEGV fallback</th>
                 <td data-label="App check"><span class="status-tag verified">Verified</span></td>
-                <td data-label="Observed app output"><code>med_safetyd</code> switched flow 10.0 &rarr; 1.0 mL/h (<code>KVO_SAFE</code>); <code>vitals_rm</code> PID changed <code class="nowrap">1789978 &#8594; 2510866</code> while <code>pump_rm</code> (<code>1789977</code>) and <code>med_safetyd</code> (<code>1789980</code>) stayed unchanged.</td>
+                <td data-label="Observed app output"><code>med_safetyd</code> switched flow 10.0 &rarr; 1.0 mL/h (<code>KVO_SAFE</code>); <code>vitals_rm</code> PID changed <code class="nowrap">741403 &#8594; 1269762</code> while <code>pump_rm</code> (<code>741402</code>) and <code>med_safetyd</code> (<code>741405</code>) stayed unchanged.</td>
               </tr>
               <tr>
                 <th scope="row">Steps 6c to 6f latch</th>

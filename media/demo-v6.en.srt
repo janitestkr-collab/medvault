@@ -1,130 +1,131 @@
 1
-00:00:00,350 --> 00:00:03,447
+00:00:00,300 --> 00:00:03,397
 Crash the sensor.
 The pump switches to fallback.
 
 2
-00:00:03,517 --> 00:00:07,455
+00:00:03,467 --> 00:00:07,405
 MedVault runs on QNX OS 8.0
 in Windows QEMU.
 
 3
-00:00:07,455 --> 00:00:11,482
+00:00:07,405 --> 00:00:11,432
 Educational simulation,
 not a medical device.
 
 4
-00:00:11,917 --> 00:00:15,622
+00:00:12,000 --> 00:00:15,705
 Five isolated QNX
 processes infuse synthetic
 
 5
-00:00:15,622 --> 00:00:18,653
+00:00:15,705 --> 00:00:18,736
 vitals at 10.0 milliliters per hour.
 
 6
-00:00:19,133 --> 00:00:24,673
+00:00:19,350 --> 00:00:24,890
 Inspired by Simplex and runtime assurance,
 MedVault separates root control from AI.
 
 7
-00:00:24,873 --> 00:00:33,152
-med_safetyd PID 1789980
-runs at SCHED_FIFO 30;
+00:00:25,090 --> 00:00:32,816
+med_safetyd PID 741405 runs at
+SCHED_FIFO 30 to guard the pump.
 
 8
-00:00:33,152 --> 00:00:40,711
-med_advisor PID 1789979 drops to UID 1001.
+00:00:33,016 --> 00:00:42,434
+med_advisor PID 741404 drops fail-closed
+to UID 1001, reading vitals only.
 
 9
-00:00:40,911 --> 00:00:45,845
+00:00:42,634 --> 00:00:47,567
 secpol sets the read-only mount
 ACL, and pump_rm enforces EACCES.
 
 10
-00:00:46,367 --> 00:00:50,045
+00:00:48,250 --> 00:00:51,928
 In the live QNX shell,
 secpol.bin configures
 
 11
-00:00:50,045 --> 00:00:53,305
+00:00:51,928 --> 00:00:55,189
 /dev/med/pump read-only for non-owners.
 
 12
-00:00:53,505 --> 00:00:59,964
+00:00:55,389 --> 00:01:01,337
 pidin shows 30f above
 8r, while blackbox_rm
 
 13
-00:00:59,964 --> 00:01:06,272
-PID 1789976 mirrors SHA-256 logs to slog2.
+00:01:01,337 --> 00:01:07,009
+PID 741401 mirrors SHA-256 logs to slog2.
 
 14
-00:01:06,750 --> 00:01:12,596
+00:01:07,633 --> 00:01:13,479
 Next, rogue_overdose attempts 150
 milliliters per hour as UID 2000.
 
 15
-00:01:12,796 --> 00:01:18,090
+00:01:13,679 --> 00:01:18,973
 pump_rm returns EACCES on open and
 devctl while flow holds at 10.0.
 
 16
-00:01:18,633 --> 00:01:28,437
+00:01:19,650 --> 00:01:27,903
 Now we send SIGSEGV to vitals_rm.
-pump_rm keeps PID 1789977 unchanged.
+pump_rm keeps PID 741402 unchanged.
 
 17
-00:01:28,883 --> 00:01:35,188
+00:01:28,467 --> 00:01:34,771
 With vitals offline, flow drops
 from 10.0 to 1.0 in KVO_SAFE mode.
 
 18
-00:01:35,388 --> 00:01:49,323
+00:01:34,971 --> 00:01:48,056
 QNX SLM restarts vitals_rm from PID
-1789978 to 2510866, resuming 10.0.
+741403 to 1269762, resuming 10.0.
 
 19
-00:01:49,817 --> 00:01:53,933
+00:01:48,667 --> 00:01:52,747
 Synthetic hypoxia drops
-SpO2 to 83 percent.
+SpO2 to 82 percent.
 
 20
-00:01:53,933 --> 00:01:58,527
+00:01:52,747 --> 00:01:57,302
 med_safetyd locks KVO_SAFE
 and logs HYPOXIA_KVO.
 
 21
-00:01:59,066 --> 00:02:06,388
+00:01:57,983 --> 00:02:05,305
 Now the AI boundary proof. med_advisor
 runs a pure-C 8-8-3 MLP on synthetic data.
 
 22
-00:02:06,588 --> 00:02:10,787
-Even below the 25.0 cap,
-it has no write authority.
+00:02:05,505 --> 00:02:10,693
+Even below the 25.0 cap, pump_rm
+rejects both write attempts.
 
 23
-00:02:11,217 --> 00:02:16,162
+00:02:11,267 --> 00:02:16,212
 Under drift, it proposes 22.0
 while flow stays at 10.0.
 
 24
-00:02:16,362 --> 00:02:23,513
+00:02:16,412 --> 00:02:23,563
 test_ai_boundary triggers EACCES twice
 as UID 1001, raising denials from 3 to 5.
 
 25
-00:02:24,050 --> 00:02:30,953
+00:02:24,167 --> 00:02:31,069
 Operator reset restores 10.0,
 leaving 12 verified SHA-256 entries.
 
 26
-00:02:31,500 --> 00:02:35,375
+00:02:31,750 --> 00:02:35,626
 MedVault is MIT open source
 with a Windows QEMU codelab.
 
 27
-00:02:35,575 --> 00:02:41,738
+00:02:35,826 --> 00:02:41,989
 Runs on QNX OS 8.0. Educational
 simulation, not a medical device.
